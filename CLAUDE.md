@@ -26,6 +26,7 @@ NEVER run PX4 SITL, Gazebo, MicroXRCEAgent, ROS 2 nodes, or dev servers in the f
 - Build: `simulation/phase1_build.sh`
 - Start / stop: `simulation/phase1_up.sh` / `simulation/phase1_down.sh`. Add `GUI=1` to the start command to see Gazebo in the VM desktop (UTM window).
 - Self-checks: `simulation/phase1_check.sh` (odometry), `simulation/phase2_check.sh` (takeoff and land; start the sim first)
+- Phase 3 (Mac): `scripts/phase3_check.sh` starts the sim if needed, links PX4 to this Mac (`simulation/phase3_link.sh`), and runs `backend/src/test_drone.js`. Run the backend itself with `cd backend && npm run dev > /tmp/backend.log 2>&1 &` (no tmux on the Mac).
 - tmux sessions: `px4`, `xrce_agent`, `odometry`, `gz_gui` (GUI only)
 
 ## Verification gate
