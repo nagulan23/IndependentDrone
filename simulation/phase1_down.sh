@@ -5,7 +5,7 @@ if tmux has-session -t "=px4" 2>/dev/null; then
   tmux send-keys -t "=px4:" "shutdown" Enter
   sleep 3
 fi
-for s in "${SESSIONS[@]}"; do tmux kill-session -t "=$s" 2>/dev/null; done
+for s in gz_gui "${SESSIONS[@]}"; do tmux kill-session -t "=$s" 2>/dev/null; done
 # Gazebo outlives the px4 session. Stop it only if phase1_up.sh started it.
 for pid in $(pgrep -f 'gz sim'); do
   if tr '\0' '\n' 2>/dev/null < "/proc/$pid/environ" | grep -qx 'PHASE1_SIM=1'; then

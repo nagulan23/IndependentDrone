@@ -21,6 +21,7 @@ setup(
             'tree_measurement_node = drone_companion.tree_measurement_node:main',
             'odometry_subscriber = drone_companion.odometry_subscriber:main',
             'odometry_check = drone_companion.odometry_check:main',
+            'flight_check = drone_companion.flight_check:main',
         ],
     },
 )

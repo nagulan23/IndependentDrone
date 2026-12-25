@@ -20,4 +20,14 @@ start xrce_agent "exec MicroXRCEAgent udp4 -p 8888"
 # PHASE1_SIM marks the Gazebo server so phase1_down.sh stops only this one.
 start px4 "PHASE1_SIM=1 HEADLESS=1 exec '$REPO_DIR/simulation/launch_simulation.sh' headless"
 start odometry "exec ros2 run drone_companion odometry_subscriber"
+if [ "${GUI:-0}" = 1 ]; then
+  # Opt-in: show Gazebo in the VM desktop (the UTM window). PX4's own GUI launch
+  # crashes in this VM (Ogre2 on virtio GL), so run the GUI separately with Ogre 1.
+  XAUTH=$(ls /run/user/"$(id -u)"/.mutter-Xwaylandauth.* 2>/dev/null | head -1)
+  [ -n "$XAUTH" ] || { echo "No desktop session; log in on the VM desktop first" >&2; exit 1; }
+  tmux has-session -t "=gz_gui" 2>/dev/null && tmux kill-session -t "=gz_gui"
+  for _ in $(seq 1 30); do gz topic -l 2>/dev/null | grep -q /world/default/ && break; sleep 1; done
+  start gz_gui "PHASE1_SIM=1 DISPLAY=:0 XAUTHORITY='$XAUTH' exec gz sim -g --render-engine ogre"
+  echo "[phase1] Gazebo GUI started in the VM desktop"
+fi
 echo "[phase1] Started: ${SESSIONS[*]}. Logs: /tmp/<session>.log"

@@ -17,16 +17,16 @@ Source of truth: `Documents/` (architecture and stack; do not redesign), `CONTRA
 NEVER run PX4 SITL, Gazebo, MicroXRCEAgent, ROS 2 nodes, or dev servers in the foreground.
 - Always use a detached, named tmux session, with the log in `/tmp/<name>.log`:
   `tmux new-session -d -s <name> "<command> > /tmp/<name>.log 2>&1"`
-- Always set `HEADLESS=1` for PX4 and Gazebo.
+- Always set `HEADLESS=1` for PX4 and Gazebo. The only exception is the opt-in Gazebo window (`GUI=1`), which still runs in its own tmux session.
 - Read logs with `tail -n 50 /tmp/<name>.log`, never `tail -f`.
 - Long builds follow the same tmux rule.
 - Stop only sessions you started, by name.
 
 ## Phase 1 commands (on `drone-vm`, from `~/IndependentDrone`)
 - Build: `simulation/phase1_build.sh`
-- Start / stop: `simulation/phase1_up.sh` / `simulation/phase1_down.sh`
-- Self-check: `simulation/phase1_check.sh`
-- tmux sessions: `px4`, `xrce_agent`, `odometry`
+- Start / stop: `simulation/phase1_up.sh` / `simulation/phase1_down.sh`. Add `GUI=1` to the start command to see Gazebo in the VM desktop (UTM window).
+- Self-checks: `simulation/phase1_check.sh` (odometry), `simulation/phase2_check.sh` (takeoff and land; start the sim first)
+- tmux sessions: `px4`, `xrce_agent`, `odometry`, `gz_gui` (GUI only)
 
 ## Verification gate
 - Every phase has an automated self-check bounded by `timeout` that exits non-zero on failure.

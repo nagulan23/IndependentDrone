@@ -22,6 +22,9 @@ VM: `192.168.64.3` (`ssh drone-vm`). Mac on the UTM network: `192.168.64.1`.
 
 Subscribe to `/fmu/out/*` with best-effort QoS. Odometry position is in metres; in the NED frame, altitude is `-z`. `timestamp` is in microseconds.
 
+## Simulation setting
+`NAV_DLL_ACT` is set to 0 by `phase2_check.sh`. PX4 SITL otherwise refuses to arm with "No connection to the GCS". It is saved in the VM's PX4 parameters, so it persists. Real hardware must not use it.
+
 ## Telemetry (WebSocket, every 500 ms; status: code)
 ```json
 {

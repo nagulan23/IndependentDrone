@@ -5,6 +5,7 @@ A phase is done only when its self-check passes. These phases follow the task pl
 | Phase | Scope | Self-check | Status |
 | :-- | :-- | :-- | :-- |
 | 1 | PX4 SITL, MicroXRCEAgent, ROS 2 odometry subscriber | `simulation/phase1_check.sh` | Done (2026-12-25) |
+| 2 | Takeoff, climb and land in PX4 SITL; optional Gazebo GUI | `simulation/phase2_check.sh` | Done (2026-12-25) |
 
 ## Phase 1
 - [x] Files written on the Mac
@@ -18,3 +19,5 @@ A phase is done only when its self-check passes. These phases follow the task pl
 - 2026-12-25: Built on `drone-vm`. Partial test against a PX4 simulation the user had already started: 203 valid odometry samples in a row.
 - 2026-12-25: Full self-check passed in 28 s with PX4, the agent and the node in tmux: `received=203 consecutive_valid=203`, `[phase1] PASS`.
 - Open: `drone-vm` has uncommitted `backend/` and `frontend/` work that is not on the Mac. Bring it over before the backend phase.
+- 2026-12-25: Phase 2 passed headless and with the GUI open: takeoff to 2.00 m, landed at 0.30 m. Arming needed `NAV_DLL_ACT=0` (simulation only), because PX4 refuses to arm with no ground station connected. Phase 3 will have the backend as the ground station.
+- 2026-12-25: PX4's own Gazebo GUI launch crashes in this VM (Ogre2 segfault). `GUI=1` runs a separate `gz sim -g --render-engine ogre` instead; real-time factor stayed at 1.0.
