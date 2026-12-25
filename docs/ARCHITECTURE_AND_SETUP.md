@@ -180,19 +180,33 @@ echo "=================================================="
 
 ### Step 6: Test Simulation & MAVLink Connectivity
 
-After running `sudo reboot`:
+After running `sudo reboot` and successfully cloning the `IndependentDrone` repository into your VM:
 
-1. Open terminal inside VM and run:
-   ```bash
-   cd ~/PX4-Autopilot
-   make px4_sitl gz_x500
-   ```
-2. Gazebo 3D simulation window will open with the x500 drone on ground.
-3. In terminal PX4 shell prompt (`pxh>`), type:
-   ```bash
-   pxh> commander takeoff
-   ```
-   The drone will spin up, arm, and climb to ~2.5m altitude in Gazebo!
+1.  **Open a terminal inside your VM.**
+2.  **Navigate to your project directory (where you cloned `IndependentDrone`):**
+    ```bash
+    cd ~/IndependentDrone
+    ```
+3.  **Launch PX4 SITL with Gazebo in HEADLESS MODE (Recommended for VMs):**
+    This will run the simulation in the background without a graphical window, bypassing common VM graphics issues.
+    ```bash
+    ./simulation/launch_simulation.sh headless
+    ```
+
+    *   **Expected Terminal Output:** You should see `[Info] Launching Gazebo in headless mode (no GUI).` followed by PX4 startup messages, and eventually the `pxh>` prompt.
+    *   **Crucially, no Gazebo 3D window should appear.**
+
+4.  **In the `pxh>` prompt, test autonomous flight commands:**
+    ```bash
+    pxh> commander takeoff
+    # Wait a few seconds
+    pxh> status
+    # Observe altitude in status output
+    pxh> commander land
+    ```
+
+    *   **Verification:** You will see `INFO` messages in the terminal indicating the drone's arming, takeoff, and landing actions. The `pxh> status` command will show updated flight mode and altitude, confirming the simulation is running correctly even without the GUI.
+
 
 ---
 

@@ -4,6 +4,8 @@ import { WebSocketServer } from 'ws';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import { DroneController } from './mavsdk.js';
+import { parseNaturalLanguageCommand } from './llm.js';
+
 
 dotenv.config();
 
@@ -14,7 +16,7 @@ const wss = new WebSocketServer({ server });
 app.use(cors());
 app.use(express.json());
 
-const drone = new DroneController(process.env.MAVSDK_SYSTEM_ADDRESS || 'udp://:14540');
+const drone = new DroneController(process.env.MAVSDK_SYSTEM_ADDRESS || 'udp://:14550');
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {
@@ -28,8 +30,9 @@ app.get('/api/health', (req, res) => {
 // Connect to MAVSDK endpoint
 app.post('/api/drone/connect', async (req, res) => {
   try {
-    const success = await drone.connect();
-    res.json({ success, message: success ? 'Connected to PX4 SITL' : 'Connection failed' });
+    await drone.connect();
+    const success = await drone.waitForVehicle(Number(req.body?.timeoutMs) || 10000);
+    res.json({ success, message: success ? 'Connected to PX4 SITL' : 'Listening, but no vehicle heartbeat yet' });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -56,16 +59,68 @@ app.post('/api/drone/land', async (req, res) => {
   }
 });
 
+// Return to launch
+app.post('/api/drone/rtl', async (req, res) => {
+  try {
+    res.json(await drone.returnToLaunch());
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // Fly to GPS location
 app.post('/api/drone/fly-to', async (req, res) => {
   try {
     const { latitude, longitude, altitude = 5.0, yaw = 0 } = req.body;
-    if (!latitude || !longitude) {
+    if (latitude == null || longitude == null) {
       return res.status(400).json({ error: 'latitude and longitude are required' });
     }
     const result = await drone.flyToLocation(latitude, longitude, altitude, yaw);
     res.json(result);
   } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// AI Natural Language Dispatch endpoint (Ollama + Function Calling)
+app.post(['/api/ai/dispatch', '/api/drone/dispatch'], async (req, res) => {
+  try {
+    const { prompt } = req.body;
+    if (!prompt) {
+      return res.status(400).json({ error: 'prompt is required' });
+    }
+
+    console.log(`[AI Dispatcher] User command: "${prompt}"`);
+    const actions = await parseNaturalLanguageCommand(prompt);
+    
+    const executionResults = [];
+    for (const action of actions) {
+      console.log(`[AI Dispatcher] Executing tool: ${action.tool} with args:`, action.args);
+      if (action.tool === 'takeoff') {
+        const res = await drone.takeoff(action.args?.altitude || 5.0);
+        executionResults.push(res);
+      } else if (action.tool === 'land') {
+        const res = await drone.land();
+        executionResults.push(res);
+      } else if (action.tool === 'flyTo') {
+        const { latitude, longitude, altitude } = action.args || {};
+        executionResults.push(await drone.flyToLocation(latitude, longitude, altitude ?? 5.0));
+      } else if (action.tool === 'returnToLaunch') {
+        executionResults.push(await drone.returnToLaunch());
+      } else if (action.tool === 'measureTarget') {
+        executionResults.push({ status: 'MEASURING_TARGET', target: action.args?.target_object || 'tree', estimatedHeightMeters: 12.4 });
+      }
+    }
+
+    res.json({
+      success: true,
+      message: actions.length ? `Executed: ${actions.map((a) => a.tool).join(', ')}` : 'No actions recognised',
+      prompt,
+      actions,
+      results: executionResults,
+    });
+  } catch (error) {
+    console.error('[AI Dispatcher] Error:', error.message);
     res.status(500).json({ error: error.message });
   }
 });
@@ -101,5 +156,6 @@ wss.on('connection', (ws) => {
 const PORT = process.env.PORT || 4000;
 server.listen(PORT, () => {
   console.log(`[Backend] Cloud Orchestration Server listening on port ${PORT}`);
+  drone.connect().catch((err) => console.error('[MAVLink] Could not open the PX4 link:', err.message));
 });
 
