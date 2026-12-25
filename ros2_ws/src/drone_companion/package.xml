@@ -3,7 +3,7 @@
 <package format="3">
   <name>drone_companion</name>
   <version>0.1.0</version>
-  <description>ROS 2 Companion Computer Vision & Height Measurement Node</description>
+  <description>ROS 2 Companion Computer Vision &amp; Height Measurement Node</description>
   <maintainer email="user@example.com">Developer</maintainer>
   <license>Apache-2.0</license>
 
@@ -11,6 +11,7 @@
   <depend>sensor_msgs</depend>
   <depend>cv_bridge</depend>
   <depend>std_msgs</depend>
+  <depend>px4_msgs</depend>
 
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>
