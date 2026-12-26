@@ -8,9 +8,11 @@ This repository contains the full codebase for the AI-Driven Cloud-to-Edge Drone
 - `frontend/`: React dashboard (copied from the VM; not built yet).
 - `ros2_ws/`: ROS 2 Humble workspace on `drone-vm`. `drone_companion` has the odometry node, the flight checks and the vision nodes that measure a tree and find the landing pad.
 - `simulation/`: PX4 SITL and Gazebo launch and tmux scripts, run on `drone-vm`.
-- `scripts/`: `deploy.sh` (Mac to `drone-vm` rsync, preview by default) and `phase3_check.sh`.
-- `docs/`: architecture and setup notes.
-- `CLAUDE.md`, `CONTRACT.md`, `docs/progress.md`: working rules, interfaces and phase status.
+- `scripts/`: `deploy.sh` (Mac to `drone-vm` rsync, preview by default) and the `phase*_check.sh` self-checks.
+- `Documents/`: the original design and stack. Not redesigned.
+- `docs/ARCHITECTURE_AND_SETUP.md`: how the system is split between the drone and the Mac, the design decisions, and how to set up the VM and the Mac.
+- `docs/progress.md`: every phase (done and pending), the open items and the dated log of check results.
+- `CONTRACT.md`: ports, schemas and endpoints. `CLAUDE.md`: working rules and commands.
 
 ## Quick Start
 Machines: the Mac runs the backend and frontend; `drone-vm` (Ubuntu 22.04, `ssh drone-vm`) runs PX4, Gazebo, the XRCE agent and ROS 2.

@@ -9,10 +9,10 @@
 |  +------------------------------+       +--------------------------------------+  |
 |  | React Frontend Dashboard     |       | Node.js Cloud Backend (The Brain)    |  |
 |  | - Port 3000                  |       | - Port 4000 (HTTP/WS)               |  |
-|  | - Telemetry & Video Viewer   |       | - MAVSDK Client (UDP 14540)         |  |
+|  | - Dashboard (not built yet)  |       | - MAVLink ground station (UDP 14550)|  |
 |  +--------------+---------------+       +------------------+-------------------+  |
 |                 ^                                          |                      |
-|                 | WebSockets / WebRTC                      | MAVLink (UDP)        |
+|                 | WebSockets / WebRTC                      | MAVLink (UDP), HTTP  |
 +-----------------|------------------------------------------|----------------------+
                   |                                          |
                   +-------------------+  +-------------------+
@@ -23,12 +23,37 @@
 |                                                                                   |
 |  +-------------------------------------+   +-----------------------------------+  |
 |  | PX4 SITL Flight Controller          |   | ROS 2 Companion Computer Logic    |  |
-|  | - UDP Port 14540 (MAVSDK endpoint)  |   | - Micro-XRCE-DDS Agent            |  |
-|  | - UDP Port 14550 (QGroundControl)   |<=>| - OpenCV Object Height Estimator  |  |
-|  | - Gazebo 3D Simulation             |   | - Gazebo ROS Camera Bridge        |  |
+|  | - MAVLink to the Mac (UDP 14550)    |   | - Micro-XRCE-DDS Agent            |  |
+|  | - Gazebo, headless or with a window |<=>| - OpenCV vision, search, guard     |  |
+|  | - Camera and gimbal drone (x500)   |   | - Gazebo ROS Camera Bridge        |  |
 |  +-------------------------------------+   +-----------------------------------+  |
 +-----------------------------------------------------------------------------------+
 ```
+
+### How a task runs
+The user gives a task in plain language. The Mac backend plans it with a language model as a short list of general steps (take off, search an area, hover over the red car, measure a tree, land). The drone runs the steps it can run alone and reports events and a few chosen pictures, not video. The Mac and the operator make the judgement calls. Nothing is specific to one task: "find the white van" and "find the red car" use the same search.
+
+| On the drone (fast, safe, works when the link drops) | On the Mac (judgement, language, memory) |
+| :-- | :-- |
+| Obstacle avoidance and stopping | Understanding the request, planning, choosing steps |
+| Sweeping an area; holding a position or offset | Deciding which candidate is the right one |
+| A cheap detector with a parameter (colour, marker, or anything that stands out from the ground) | Open-vocabulary recognition ("white van", "open door") on candidate pictures |
+| Safety limits: speed, altitude, geofence, return on link loss (beyond PX4's own failsafes, this project builds only the obstacle stop) | Replanning when something is found, lost or blocked |
+| Sending events and a few good pictures | Showing pictures to the operator |
+
+Plans are data, not code: a sequence of steps, later with handlers for events (found, lost, finished, blocked). No scripts are sent to the drone, and safety limits are never part of a plan. Steps fall into three kinds: perceive (a detector with a target parameter), act on a target (keep it in view, hold an offset, hover over it), and move without a target (go to, sweep, hold, return). The drone sends candidates (a few pictures with positions and counts), the Mac confirms or rejects them, and a person confirms before the drone flies to one.
+
+### Design decisions
+| Topic | Decision | Why |
+| :-- | :-- | :-- |
+| Models | Ollama on the Mac: `qwen2.5-coder:7b` plans, `qwen2.5vl:7b` looks at pictures | Free per call and the pictures stay on the Mac. The vision model planned 14 of 18 test sentences right against 18 of 18 for the coder, so it does not plan |
+| Fallback | The rule-based parser runs only when no model can be reached; a plan the models make but cannot make safe (unknown step, missing number) is refused whole | Flying half a plan is worse than not flying |
+| Ranking | By the likelihood the vision model gives to yes, in three bands (`likely`, `possible`, `unlikely`) | The model is cautious about simple shapes, but a wrong description scores near zero. A number the model writes about itself means little |
+| What the drone detects | `any`: whatever stands out from the ground's colour, when the target has no colour the drone knows | A colour filter would hide the wrong answers from the vision model |
+| What the model sees | A clean crop around the candidate, from the sighting that shows it from about 45 degrees | Several things can be in one frame, and a van from straight above is only a white rectangle |
+| Test objects | Boxes, cylinders and ellipsoids built by script (`simulation/phase5_objects.sh`) | No downloads or licences, and the simulated lidar sees only those shapes |
+| Cameras in the VM | Ogre 1 on the VM desktop, not Ogre 2 | Ogre 2 hangs headless and used 8.5 GB; this is also why the lidar is computed, not rendered |
+| Companion commands | Published on `/fmu/in/vehicle_command_v1` | The unversioned topic silently goes nowhere |
 
 ## 2. Complete Step-by-Step UTM VM Setup Guide (M3 Mac / Apple Silicon)
 
@@ -207,6 +232,54 @@ After running `sudo reboot` and successfully cloning the `IndependentDrone` repo
 
     *   **Verification:** You will see `INFO` messages in the terminal indicating the drone's arming, takeoff, and landing actions. The `pxh> status` command will show updated flight mode and altitude, confirming the simulation is running correctly even without the GUI.
 
+---
+
+### Step 7: Edge Companion Computer Setup (ROS 2 & Micro-XRCE-DDS)
+
+The Companion Computer inside the VM listens to PX4 uORB topics via Micro-XRCE-DDS and executes computer vision algorithms (e.g., OpenCV tree height estimation).
+
+1. **Launch the Micro-XRCE-DDS Agent inside Ubuntu VM:**
+   ```bash
+   MicroXRCEAgent udp4 -p 8888
+   ```
+   *(This bridges PX4 internal topics directly into ROS 2 `/fmu/out/...` topics).*
+
+2. **Build and Source the ROS 2 Companion Workspace:**
+   ```bash
+   cd ~/IndependentDrone/ros2_ws
+   colcon build
+   source install/setup.bash
+   ```
+
+3. **Run the Edge Tree Measurement Vision Node:**
+   ```bash
+   ros2 run drone_companion tree_measurement_node
+   ```
+
+---
+
+### Step 8: Cloud AI Dispatcher Setup (Ollama + Function Calling)
+
+1. **Ensure Ollama is running on your Mac Host, with the planning and the vision model:**
+   ```bash
+   ollama pull qwen2.5-coder:7b
+   ollama pull qwen2.5vl:7b
+   ```
+
+2. **Start the Cloud Orchestration Backend on your Mac Host:**
+   ```bash
+   cd /Users/nags/Documents/GitHub/IndependentDrone/backend
+   npm install
+   VM_IP=<YOUR_VM_IP> npm run dev
+   ```
+
+3. **Test Natural Language Drone Dispatch via REST API:**
+   ```bash
+   curl -X POST http://localhost:4000/api/ai/dispatch \
+     -H "Content-Type: application/json" \
+     -d '{"prompt": "Take off to 10 meters and measure the tree height"}'
+   ```
+
 
 ---
 
@@ -217,14 +290,15 @@ Inside Ubuntu VM terminal:
 ```bash
 ip a | grep inet
 ```
-*Take note of the VM IP (e.g. `192.168.64.x`). Your Mac backend can connect to MAVSDK endpoint on `udp://<VM_IP>:14540`.*
+*Take note of the VM IP (e.g. `192.168.64.x`). In this project the VM pushes MAVLink to the Mac: run `simulation/phase3_link.sh <mac-ip>` on the VM, and the backend listens on UDP 14550.*
 
 ### Network Ports Reference
+All ports, hosts and what each carries are in `CONTRACT.md`.
 
-| Service | Protocol | Default Port | Direction | Description |
-| :--- | :--- | :--- | :--- | :--- |
-| **PX4 SITL MAVLink** | UDP | `14540` | VM <-> Host | MAVSDK API Endpoint |
-| **PX4 SITL GCS** | UDP | `14550` | VM <-> Host | QGroundControl connection |
-| **Micro-XRCE-DDS Agent**| UDP | `8888` | Internal VM | PX4 to ROS 2 uORB Bridge |
-| **Node.js Backend** | HTTP/WS | `4000` | Host (Mac) | API & Telemetry WebSocket |
-| **React Frontend** | HTTP | `3000` | Host (Mac) | User Web Dashboard |
+---
+
+## 4. Environment Facts
+- **Machines:** the Mac (M3, 16 GB, about 217 GB free) runs the backend, the frontend and Ollama; edit there and run `scripts/deploy.sh --apply`. `drone-vm` (192.168.64.3, user `droneuser`, Ubuntu 22.04 ARM64, 6 cores, about 10 GB RAM, no GPU for compute, no PyTorch or ONNX) runs PX4, Gazebo and ROS 2. Its root volume was grown from 30 GB to 60 GB on 2026-12-26 (30 GB free).
+- **Rules for working on both:** `CLAUDE.md`.
+- **Gazebo cameras** need `CAMERA=1` and the VM desktop logged in; see the design decisions above.
+- **Not yet done and known problems:** `docs/progress.md`, Open items.
