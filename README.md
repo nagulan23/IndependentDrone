@@ -4,7 +4,7 @@
 This repository contains the full codebase for the AI-Driven Cloud-to-Edge Drone Orchestration System.
 
 ## Project Structure
-- `backend/`: Node.js server on the Mac. It is the MAVLink ground station for PX4, serves HTTP and WebSocket telemetry, and parses natural-language commands.
+- `backend/`: Node.js server on the Mac. It is the MAVLink ground station for PX4, serves HTTP and WebSocket telemetry, plans natural-language commands with a local language model, and asks a local vision model about pictures (both through Ollama).
 - `frontend/`: React dashboard (copied from the VM; not built yet).
 - `ros2_ws/`: ROS 2 Humble workspace on `drone-vm`. `drone_companion` has the odometry node, the flight checks and the vision nodes that measure a tree and find the landing pad.
 - `simulation/`: PX4 SITL and Gazebo launch and tmux scripts, run on `drone-vm`.
@@ -25,6 +25,8 @@ Machines: the Mac runs the backend and frontend; `drone-vm` (Ubuntu 22.04, `ssh 
    - Gimbal camera finds a red car, hovers over it and follows it (Phase 4): `scripts/phase4_gimbal_check.sh`
    - The drone stops itself short of a wall (obstacle guard): `scripts/phase4_obstacle_check.sh`
    - The drone sweeps an area for a colour and hovers over the candidate you confirm: `scripts/phase4_search_check.sh`
+   - The vision and language models on the Mac (Phase 5, nothing flies): `scripts/phase5_vision_check.sh`, after `ollama pull qwen2.5-coder:7b` and `ollama pull qwen2.5vl:7b`
+   - One typed command finds the white van and ranks it ahead of a red car (Phase 5): `scripts/phase5_search_check.sh`
 4. Stop the simulation: `simulation/phase1_down.sh`.
 
 Read `CLAUDE.md` before running anything on the VM. Long-running processes go in tmux, not the foreground.

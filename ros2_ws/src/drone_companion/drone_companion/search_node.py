@@ -7,11 +7,13 @@ flight; a stop ends the search as "blocked".
 """
 import json
 import math
+import re
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import cv2
+import numpy as np
 from cv_bridge import CvBridge
 import rclpy
 from px4_msgs.msg import VehicleCommand, VehicleGlobalPosition
@@ -22,8 +24,9 @@ from std_msgs.msg import String
 
 from drone_companion.altitude import VehiclePose
 from drone_companion.car_detection import ground_offset, ray_to, yaw_of
+from drone_companion.height_estimation import quaternion_to_matrix
 from drone_companion.sweep_plan import Candidates, footprint, lawnmower, oblique_lane
-from drone_companion.target_detection import detect_colour, known_colours
+from drone_companion.target_detection import crop_around, detect_colour, detect_standout, known_colours
 
 METRES_PER_DEGREE = 111320.0
 ARRIVE_M = 2.0
@@ -34,6 +37,8 @@ OBJECT_HEIGHT_M = 0.15  # where on the thing the line of sight is aimed (looking
 OBLIQUE_OBJECT_HEIGHT_M = 0.5   # tilted views are for upright things: aim at their middle
 OBLIQUE_MIN_LOOK_DOWN = 0.14    # at least about 8 degrees below the horizon
 OBLIQUE_MAX_RANGE_M = 18.0      # farther than this a position is only a rough guess
+ANY_MERGE_M = 3.0      # 'any' also finds big things such as vans, whose middle is less exact
+AREA_MARGIN_M = 2.0    # 'any' would otherwise report everything around the area too
 LOOKS = ('down', 'forward', 'wiper')
 
 
@@ -83,6 +88,7 @@ class SearchNode(Node):
         self.min_look = MIN_LOOK_DOWN
         self.max_range = None
         self.object_height = OBJECT_HEIGHT_M
+        self.bounds = None
 
     def on_guard(self, msg):
         try:
@@ -101,8 +107,8 @@ class SearchNode(Node):
     # --- starting and stopping ---------------------------------------------------------
     def start(self, params):
         colour = params.get('colour')
-        if colour not in known_colours():
-            raise ValueError(f'colour must be one of {", ".join(known_colours())}')
+        if colour not in (*known_colours(), 'any'):
+            raise ValueError(f'colour must be any or one of {", ".join(known_colours())}')
         area = params.get('area') or {}
         try:
             n0, n1 = float(area['north_min']), float(area['north_max'])
@@ -134,6 +140,10 @@ class SearchNode(Node):
                 self.candidates = Candidates(merge_radius=2.5)
             else:
                 self.object_height = float(params.get('object_height', OBJECT_HEIGHT_M))
+            if colour == 'any':
+                self.candidates = Candidates(merge_radius=ANY_MERGE_M)
+                self.bounds = (n0 - AREA_MARGIN_M, n1 + AREA_MARGIN_M,
+                               e0 - AREA_MARGIN_M, e1 + AREA_MARGIN_M)
             self.speed = float(params.get('speed', 4.0))
             lane = (footprint(altitude, self.half_fov) if look == 'down'
                     else oblique_lane(altitude, self.half_fov, pitch))
@@ -213,7 +223,10 @@ class SearchNode(Node):
         if camera_q is None or height is None or here is None or not self.pose.gimbal_settled():
             return
         frame = self.bridge.imgmsg_to_cv2(msg, desired_encoding='bgr8')
-        blobs = detect_colour(frame, self.colour)
+        if self.colour == 'any':
+            blobs = detect_standout(frame, self.ground_part(frame.shape, camera_q, height))
+        else:
+            blobs = detect_colour(frame, self.colour)
         if not blobs:
             return
         heading = yaw_of(self.pose.odometry.q)
@@ -228,14 +241,40 @@ class SearchNode(Node):
                 continue
             north = here[0] + self.camera_forward * math.cos(heading) + offset[0]
             east = here[1] + self.camera_forward * math.sin(heading) + offset[1]
+            if self.bounds and not (self.bounds[0] <= north <= self.bounds[1]
+                                    and self.bounds[2] <= east <= self.bounds[3]):
+                continue
             h, w = frame.shape[:2]
             off_centre = math.hypot(blob['center'][0] / w - 0.5, blob['center'][1] / h - 0.5)
-            shown = frame.copy()
-            x, y, bw, bh = blob['box']
-            cv2.rectangle(shown, (x - 4, y - 4), (x + bw + 4, y + bh + 4), (0, 255, 255), 2)
-            jpg = cv2.imencode('.jpg', shown)[1].tobytes()
+            quality = blob['area'] / (1.0 + 3.0 * off_centre)
+            if self.colour == 'any':
+                # Someone must recognise it: a view from 45 degrees shows its sides as well as
+                # its top, and straight down even a van is only a white rectangle.
+                quality = blob['area'] * 2.0 * ray[2] * math.sqrt(max(0.0, 1.0 - ray[2] ** 2))
             with self.lock:
-                self.candidates.add(north, east, blob['area'] / (1.0 + 3.0 * off_centre), jpg)
+                self.candidates.add(north, east, quality,
+                                    lambda box=blob['box']: self.pictures(frame, box))
+
+    def ground_part(self, shape, camera_q, height):
+        """Which pixels look steeply enough at the ground, near enough to place a thing."""
+        fx, fy, cx, cy = self.intrinsics
+        down = quaternion_to_matrix(camera_q)[2]
+        right = (np.arange(shape[1]) - cx) / fx
+        below = (np.arange(shape[0])[:, None] - cy) / fy
+        steep = (down[0] + down[1] * right + down[2] * below) / np.sqrt(1 + right ** 2 + below ** 2)
+        least = self.min_look
+        if self.max_range is not None:
+            least = max(least, height / math.hypot(height, self.max_range))
+        return steep >= least
+
+    @staticmethod
+    def pictures(frame, box):
+        """The whole frame with the thing marked, for people, and a clean crop for the model."""
+        x, y, w, h = box
+        shown = frame.copy()
+        cv2.rectangle(shown, (x - 4, y - 4), (x + w + 4, y + h + 4), (0, 255, 255), 2)
+        return {'.jpg': cv2.imencode('.jpg', shown)[1].tobytes(),
+                '/crop.jpg': cv2.imencode('.jpg', crop_around(frame, box))[1].tobytes()}
 
     # --- HTTP -------------------------------------------------------------------------------
     def status(self):
@@ -256,14 +295,19 @@ class SearchNode(Node):
                 lat, lon = self.lat_lon(c['north'], c['east'])
                 out.append({'id': c['id'], 'north_meters': round(c['north'], 2),
                             'east_meters': round(c['east'], 2), 'latitude': lat, 'longitude': lon,
-                            'sightings': c['sightings'], 'frame': f"/candidates/{c['id']}.jpg"})
+                            'sightings': c['sightings'], 'frame': f"/candidates/{c['id']}.jpg",
+                            'crop': f"/candidates/{c['id']}/crop.jpg"})
             return out
 
-    def frame_of(self, ident):
+    def picture_at(self, path):
+        """/candidates/<id>.jpg or /candidates/<id>/crop.jpg, or None."""
+        found = re.fullmatch(r'/candidates/(\d+)(\.jpg|/crop\.jpg)', path)
+        if not found:
+            return None
         with self.lock:
             for c in self.candidates.confirmed():
-                if c['id'] == ident:
-                    return c['frame']
+                if c['id'] == int(found[1]):
+                    return c['frame'][found[2]]
         return None
 
     def make_handler(self):
@@ -284,10 +328,7 @@ class SearchNode(Node):
                 elif self.path == '/candidates':
                     self.reply(200, {'candidates': node.candidate_list()})
                 elif self.path.startswith('/candidates/') and self.path.endswith('.jpg'):
-                    try:
-                        frame = node.frame_of(int(self.path[len('/candidates/'):-4]))
-                    except ValueError:
-                        frame = None
+                    frame = node.picture_at(self.path)
                     self.reply(*( (200, frame, 'image/jpeg') if frame else (404, {'error': 'no such candidate'}) ))
                 else:
                     self.reply(404, {'error': 'not found'})

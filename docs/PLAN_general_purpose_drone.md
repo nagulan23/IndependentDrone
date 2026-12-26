@@ -28,14 +28,16 @@ Frames: the drone sends candidates (a few frames, with positions and counts), no
 
 ## 4. Roadmap
 1. Done: obstacle guard. 2. Done: area search, straight down.
-3. **Oblique search** (gimbal moves during the sweep: `look: down | forward | wiper`, verify pass looking down over each candidate). Being built in the thread that wrote this file; check docs/progress.md for its result.
-4. **Vision model on the Mac** (the work for the new thread), see section 5.
-5. Realistic test objects in the simulator (a van, a person, a house with an open and a closed door).
+3. Done: oblique search (`look: down | forward | wiper`). The verify pass over each candidate is not built.
+4. Done (Phase 5, 2026-12-26): vision model on the Mac, see [PLAN_phase5_ground_vision.md](PLAN_phase5_ground_vision.md).
+5. Done (Phase 5): realistic test objects in the simulator (a van, a person, a house with an open and a closed door).
 6. **Building entrance task**: fly along a facade at a safe distance, collect frames, ask the vision model "is there an open door", report positions.
 7. Optional: a small detector on the drone (YOLO-World or OWL-ViT through ONNX) for real-time work.
 8. Optional: a plan format and executor on the drone (blocks plus event handlers), once two or three tasks show what repeats.
 
-## 5. The LLM / vision work (new thread)
+## 5. The LLM / vision work
+Done as Phase 5 on 2026-12-26; the text below is the starting point, kept for the record. Results: `docs/progress.md`.
+
 Today the backend uses Ollama on the Mac with `qwen2.5-coder:7b` (`backend/src/llm.js`, overridable with `OLLAMA_MODEL`). It is text only. It falls back to a rule-based parser when Ollama is unreachable. Every automated check turns the model off, so the model's planning has never been tested in a check. Also not yet tested: the dashboard in `frontend/` (the plan's Phase 5).
 
 Needed:
@@ -54,4 +56,4 @@ Do not download a model before the user says yes (about 6 GB onto the Mac's Olla
 - PX4 commands from the companion go to `/fmu/in/vehicle_command_v1`; the unversioned topic silently does nothing.
 - Known flake: about one run in ten of the tree/pad or gimbal checks fails at takeoff ("did not reach 5 m in 60 s"), cause not found. Never reuse a warm simulation between runs (PX4 flies home when the backend exits). An idle node that subscribes to the camera slows the car tracker; subscribe only while needed.
 - Search limits today: colour only, straight-down view (being fixed in roadmap 3), no steering around obstacles (the guard stops the search).
-- Nothing from Phase 4 onward is committed yet. The user's own edits in `docs/ARCHITECTURE_AND_SETUP.md` must not be included in a commit. Do not commit, push or open a PR unless the user asks.
+- The user's own edits in `docs/ARCHITECTURE_AND_SETUP.md` must not be included in a commit. Do not commit, push or open a PR unless the user asks.

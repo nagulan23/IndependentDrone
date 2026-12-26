@@ -47,9 +47,14 @@ export class CompanionClient {
   searchStatus() { return this._get(this.searchUrl, '/search'); }
   async searchCandidates() { return (await this._get(this.searchUrl, '/candidates')).candidates; }
 
-  /** A candidate's best frame as JPEG bytes. */
-  async candidateFrame(id) {
-    const res = await fetch(`${this.searchUrl}/candidates/${Number(id)}.jpg`, { signal: AbortSignal.timeout(3000) });
+  /** A candidate's best frame, with the candidate marked, as JPEG bytes. */
+  candidateFrame(id) { return this._picture(id, '.jpg'); }
+
+  /** The same moment cut out around the candidate, with nothing drawn on it. */
+  candidateCrop(id) { return this._picture(id, '/crop.jpg'); }
+
+  async _picture(id, kind) {
+    const res = await fetch(`${this.searchUrl}/candidates/${Number(id)}${kind}`, { signal: AbortSignal.timeout(3000) });
     if (!res.ok) throw new Error(`No frame for candidate ${id}`);
     return Buffer.from(await res.arrayBuffer());
   }
