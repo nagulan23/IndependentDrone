@@ -207,6 +207,53 @@ After running `sudo reboot` and successfully cloning the `IndependentDrone` repo
 
     *   **Verification:** You will see `INFO` messages in the terminal indicating the drone's arming, takeoff, and landing actions. The `pxh> status` command will show updated flight mode and altitude, confirming the simulation is running correctly even without the GUI.
 
+---
+
+### Step 7: Phase 3 - Edge Companion Computer Setup (ROS 2 & Micro-XRCE-DDS)
+
+In Phase 3, the Companion Computer inside the VM listens to PX4 uORB topics via Micro-XRCE-DDS and executes computer vision algorithms (e.g., OpenCV tree height estimation).
+
+1. **Launch the Micro-XRCE-DDS Agent inside Ubuntu VM:**
+   ```bash
+   MicroXRCEAgent udp4 -p 8888
+   ```
+   *(This bridges PX4 internal topics directly into ROS 2 `/fmu/out/...` topics).*
+
+2. **Build and Source the ROS 2 Companion Workspace:**
+   ```bash
+   cd ~/IndependentDrone/ros2_ws
+   colcon build
+   source install/setup.bash
+   ```
+
+3. **Run the Edge Tree Measurement Vision Node:**
+   ```bash
+   ros2 run drone_companion tree_measurement_node
+   ```
+
+---
+
+### Step 8: Phase 4 - Cloud AI Dispatcher Setup (Ollama + Function Calling)
+
+1. **Ensure Ollama is running on your Mac Host:**
+   ```bash
+   ollama run qwen2.5-coder:7b
+   ```
+
+2. **Start the Cloud Orchestration Backend on your Mac Host:**
+   ```bash
+   cd /Users/nags/Documents/GitHub/IndependentDrone/backend
+   npm install
+   VM_IP=<YOUR_VM_IP> npm run dev
+   ```
+
+3. **Test Natural Language Drone Dispatch via REST API:**
+   ```bash
+   curl -X POST http://localhost:4000/api/ai/dispatch \
+     -H "Content-Type: application/json" \
+     -d '{"prompt": "Take off to 10 meters and measure the tree height"}'
+   ```
+
 
 ---
 
