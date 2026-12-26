@@ -12,7 +12,10 @@ Available Tools:
 2. land() -> Use when user asks to land the vehicle.
 3. flyTo(latitude: number, longitude: number, altitude: number) -> Use when specific GPS coordinates are provided.
 4. measureTarget(target_object: string) -> Use when asked to measure or inspect a tree, building, or object.
-5. returnToLaunch() -> Use when asked to return home or return to launch.
+5. hoverOverCar(followSeconds: number) -> Use when asked to find, hover over or follow the red car. followSeconds is 0 unless asked to follow.
+6. searchArea(colour: string, area: {north_min, north_max, east_min, east_max}, altitude: number, look: string) -> Use when asked to search or scan an area for something. look is down (default: small things on open ground), forward (upright things such as people, signs or vehicles seen from the side) or wiper (forward, swinging left and right). colour is one of red, orange, yellow, green, blue; the area is in metres north and east of the start; altitude defaults to 6. It returns candidates the operator must confirm; never assume a candidate is the thing.
+7. landOnPad() -> Use when asked to land on the pad, marker or landing pad. Use land() for any other landing.
+8. returnToLaunch() -> Use when asked to return home or return to launch.
 
 OUTPUT FORMAT:
 Return ONLY a valid JSON object matching this schema without any markdown formatting or commentary:
@@ -62,8 +65,12 @@ export async function parseNaturalLanguageCommand(userPrompt) {
       actions.push({ tool: 'takeoff', args: { altitude: alt } });
     }
 
-    if (lower.includes('return to launch') || lower.includes('return home') || /\brtl\b/.test(lower)) {
+    if (/\bcar\b/.test(lower) && /(find|hover|follow|over)/.test(lower)) {
+      actions.push({ tool: 'hoverOverCar', args: { followSeconds: /follow/.test(lower) ? 20 : 0 } });
+    } else if (lower.includes('return to launch') || lower.includes('return home') || /\brtl\b/.test(lower)) {
       actions.push({ tool: 'returnToLaunch', args: {} });
+    } else if (/\bland\b.*\b(pad|marker)\b/.test(lower)) {
+      actions.push({ tool: 'landOnPad', args: {} });
     } else if (/\bland\b|come down/.test(lower)) {
       actions.push({ tool: 'land', args: {} });
     }

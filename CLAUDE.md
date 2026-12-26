@@ -27,7 +27,8 @@ NEVER run PX4 SITL, Gazebo, MicroXRCEAgent, ROS 2 nodes, or dev servers in the f
 - Start / stop: `simulation/phase1_up.sh` / `simulation/phase1_down.sh`. Add `GUI=1` to the start command to see Gazebo in the VM desktop (UTM window).
 - Self-checks: `simulation/phase1_check.sh` (odometry), `simulation/phase2_check.sh` (takeoff and land; start the sim first)
 - Phase 3 (Mac): `scripts/phase3_check.sh` starts the sim if needed, links PX4 to this Mac (`simulation/phase3_link.sh`), and runs `backend/src/test_drone.js`. Run the backend itself with `cd backend && npm run dev > /tmp/backend.log 2>&1 &` (no tmux on the Mac).
-- tmux sessions: `px4`, `xrce_agent`, `odometry`, `gz_gui` (GUI only)
+- Phase 4: build the camera bridge once on the VM with `simulation/phase4_build.sh` (long, use tmux). Start with `CAMERA=1 simulation/phase1_up.sh` (needs the VM desktop logged in). Check from the Mac: `scripts/phase4_check.sh` (tree, pad) `scripts/phase4_gimbal_check.sh` (red car with the gimbal) and `scripts/phase4_obstacle_check.sh` (stops short of a wall), `scripts/phase4_search_check.sh` (sweeps a garden for a red RC car, then a tilted sweep for a red sign).
+- tmux sessions: `px4`, `xrce_agent`, `odometry`, `gz_gui` (GUI only), `gz_sim`, `camera_bridge`, `tree_measurement`, `landing_pad`, `car_tracker`, `car_mover`, `sim_lidar`, `obstacle_guard`, `search` (camera only)
 
 ## Verification gate
 - Every phase has an automated self-check bounded by `timeout` that exits non-zero on failure.

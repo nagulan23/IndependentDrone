@@ -19,6 +19,11 @@ setup(
     entry_points={
         'console_scripts': [
             'tree_measurement_node = drone_companion.tree_measurement_node:main',
+            'car_tracker_node = drone_companion.car_tracker_node:main',
+            'search_node = drone_companion.search_node:main',
+            'sim_lidar_node = drone_companion.sim_lidar_node:main',
+            'obstacle_guard_node = drone_companion.obstacle_guard_node:main',
+            'landing_pad_node = drone_companion.landing_pad_node:main',
             'odometry_subscriber = drone_companion.odometry_subscriber:main',
             'odometry_check = drone_companion.odometry_check:main',
             'flight_check = drone_companion.flight_check:main',

@@ -4,6 +4,9 @@ import { WebSocketServer } from 'ws';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import { DroneController } from './mavsdk.js';
+import { hoverOverCar } from './chase.js';
+import { confirmCandidate, searchArea } from './search.js';
+import { CompanionClient } from './companion.js';
 import { parseNaturalLanguageCommand } from './llm.js';
 
 
@@ -17,6 +20,30 @@ app.use(cors());
 app.use(express.json());
 
 const drone = new DroneController(process.env.MAVSDK_SYSTEM_ADDRESS || 'udp://:14550');
+const companion = new CompanionClient(process.env.COMPANION_URL);
+
+/** Measure the target in view once any climb has finished. */
+async function measureTarget(target = 'tree') {
+  await drone.waitForClimb();
+  const m = await companion.measure();
+  return {
+    status: 'TARGET_MEASURED',
+    target,
+    estimatedHeightMeters: m.estimated_height_meters,
+    distanceMeters: m.distance_meters,
+    confidence: m.confidence,
+  };
+}
+
+/** Land on the marked pad, but only if the downward camera can see it. Otherwise keep hovering. */
+async function landOnPad() {
+  await drone.waitForClimb();
+  const pad = await companion.findPad();
+  const result = await drone.precisionLand();
+  return { ...result, padNorthMeters: pad.north_meters, padEastMeters: pad.east_meters };
+}
+
+const chase = (opts = {}) => hoverOverCar({ drone, companion, ...opts });
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {
@@ -82,6 +109,92 @@ app.post('/api/drone/fly-to', async (req, res) => {
   }
 });
 
+// Measure the target in the companion camera's view
+app.post('/api/drone/measure', async (req, res) => {
+  try {
+    res.json(await measureTarget(req.body?.target));
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Sweep an area for things of one colour; returns candidates with positions and frame links
+app.post('/api/drone/search', async (req, res) => {
+  try {
+    const { colour, area, altitude = 6, look = 'down', pitch_deg: pitchDeg = 35 } = req.body || {};
+    res.json(await searchArea({ drone, companion, colour, area, altitude, look, pitchDeg }));
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.get('/api/drone/search/candidates', async (req, res) => {
+  try {
+    res.json({ candidates: await companion.searchCandidates() });
+  } catch (error) {
+    res.status(502).json({ error: error.message });
+  }
+});
+
+app.get('/api/drone/search/candidates/:id/frame', async (req, res) => {
+  try {
+    res.type('image/jpeg').send(await companion.candidateFrame(req.params.id));
+  } catch (error) {
+    res.status(404).json({ error: error.message });
+  }
+});
+
+// Hover over a candidate the operator has looked at and confirmed
+app.post('/api/drone/search/confirm', async (req, res) => {
+  try {
+    const { id, altitude = 6 } = req.body || {};
+    res.json(await confirmCandidate({ drone, companion, id, altitude }));
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// What the drone's own obstacle guard is doing (it holds the drone before it reaches a wall)
+app.get('/api/drone/safety', async (req, res) => {
+  try {
+    res.json(await companion.guard());
+  } catch (error) {
+    res.status(502).json({ error: `Obstacle guard unreachable: ${error.message}` });
+  }
+});
+
+// Point the camera gimbal; pitch is negative below the horizon, yaw is from the nose
+app.post('/api/drone/gimbal', async (req, res) => {
+  try {
+    const { pitch, yaw = 0 } = req.body || {};
+    if (typeof pitch !== 'number' || typeof yaw !== 'number') {
+      return res.status(400).json({ error: 'pitch and yaw must be numbers (degrees)' });
+    }
+    res.json(await drone.pointGimbal(pitch, yaw));
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Find the red car with the gimbal camera and hover over it
+app.post('/api/drone/hover-over-car', async (req, res) => {
+  try {
+    const { altitude = 5, followSeconds = 0 } = req.body || {};
+    res.json(await chase({ altitude, followSeconds }));
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Land on the marked pad, guided by the downward camera
+app.post('/api/drone/land-on-pad', async (req, res) => {
+  try {
+    res.json(await landOnPad());
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // AI Natural Language Dispatch endpoint (Ollama + Function Calling)
 app.post(['/api/ai/dispatch', '/api/drone/dispatch'], async (req, res) => {
   try {
@@ -107,8 +220,14 @@ app.post(['/api/ai/dispatch', '/api/drone/dispatch'], async (req, res) => {
         executionResults.push(await drone.flyToLocation(latitude, longitude, altitude ?? 5.0));
       } else if (action.tool === 'returnToLaunch') {
         executionResults.push(await drone.returnToLaunch());
+      } else if (action.tool === 'searchArea') {
+        executionResults.push(await searchArea({ drone, companion, ...action.args }));
+      } else if (action.tool === 'hoverOverCar') {
+        executionResults.push(await chase({ followSeconds: action.args?.followSeconds || 0 }));
+      } else if (action.tool === 'landOnPad') {
+        executionResults.push(await landOnPad());
       } else if (action.tool === 'measureTarget') {
-        executionResults.push({ status: 'MEASURING_TARGET', target: action.args?.target_object || 'tree', estimatedHeightMeters: 12.4 });
+        executionResults.push(await measureTarget(action.args?.target_object));
       }
     }
 

@@ -1,10 +1,12 @@
 #!/bin/bash
 # Start the agent, PX4 SITL with headless Gazebo, and the odometry node in tmux.
+# CAMERA=1 (Phase 4) flies the camera drone and adds the camera bridge and vision node.
+# GUI=1 also opens the Gazebo window in the VM desktop.
 set -eo pipefail
 source "$(dirname "$0")/phase1_env.sh"
 source_ros
 command -v MicroXRCEAgent >/dev/null || { echo "MicroXRCEAgent not found" >&2; exit 1; }
-for s in "${SESSIONS[@]}"; do
+for s in "${SESSIONS[@]}" "${CAMERA_SESSIONS[@]}"; do
   if tmux has-session -t "=$s" 2>/dev/null; then
     echo "tmux session '$s' already exists; run phase1_down.sh first" >&2; exit 1
   fi
@@ -16,18 +18,63 @@ fi
 
 ENV="source '$REPO_DIR/simulation/phase1_env.sh'; source_ros"
 start() { tmux new-session -d -s "$1" "bash -c \"$ENV; $2\" > /tmp/$1.log 2>&1"; }
+
+start_camera_sim() {
+  # Camera sensors need a display here: Ogre2 cannot render in this VM (it hangs and
+  # eats all memory), so use Ogre 1 on the desktop session, with a memory cap.
+  find_desktop
+  local gz_dir="$PX4_DIR/Tools/simulation/gz" build="$PX4_DIR/build/px4_sitl_default"
+  start gz_sim "PHASE1_SIM=1 GZ_IP=127.0.0.1 DISPLAY=:0 XAUTHORITY='$XAUTH' \
+    GZ_SIM_RESOURCE_PATH='$REPO_DIR/simulation/models:$gz_dir/models' \
+    GZ_SIM_SYSTEM_PLUGIN_PATH='$build/src/modules/simulation/gz_plugins' \
+    GZ_SIM_SERVER_CONFIG_PATH='$PX4_DIR/src/modules/simulation/gz_bridge/server.config' \
+    exec systemd-run --user --scope -q -p MemoryMax=3G -p MemorySwapMax=0 \
+    gz sim --verbose=1 -r -s --render-engine ogre '$REPO_DIR/simulation/worlds/companion.sdf'"
+  for _ in $(seq 1 30); do
+    GZ_IP=127.0.0.1 gz model --list 2>/dev/null | grep -q x500_companion_0 && break
+    sleep 1
+  done
+  "$REPO_DIR/simulation/phase4_tree.sh" "${TREE_HEIGHT:-6}"
+  "$REPO_DIR/simulation/phase4_pad.sh"
+  "$REPO_DIR/simulation/phase4_car.sh"
+  # The gimbal airframe (4019, the x500 plus gimbal settings) and the normal working folder; PX4 attaches to the drone
+  # that is already in the world.
+  start px4 "cd '$build/rootfs' && PHASE1_SIM=1 HEADLESS=1 GZ_IP=127.0.0.1 PX4_GZ_STANDALONE=1 \
+    PX4_SYS_AUTOSTART=4019 PX4_GZ_MODEL_NAME=x500_companion_0 exec '$build/bin/px4'"
+  # PYTHONNOUSERSITE: ~/.local has NumPy 2, which breaks the system OpenCV and cv_bridge.
+  start camera_bridge "source '$GZ_BRIDGE_WS/install/setup.bash'; GZ_IP=127.0.0.1 \
+    exec ros2 run ros_gz_bridge parameter_bridge \
+    '/companion/camera/image@sensor_msgs/msg/Image[gz.msgs.Image' \
+    '/companion/camera/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo' \
+    '/companion/down_camera/image@sensor_msgs/msg/Image[gz.msgs.Image' \
+    '/companion/down_camera/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo' \
+    --ros-args -r /companion/camera/image:=/camera/image_raw \
+    -r /companion/camera/camera_info:=/camera/camera_info \
+    -r /companion/down_camera/image:=/down_camera/image_raw \
+    -r /companion/down_camera/camera_info:=/down_camera/camera_info"
+  start tree_measurement "PYTHONNOUSERSITE=1 exec ros2 run drone_companion tree_measurement_node"
+  start landing_pad "PYTHONNOUSERSITE=1 exec ros2 run drone_companion landing_pad_node"
+  start car_tracker "PYTHONNOUSERSITE=1 exec ros2 run drone_companion car_tracker_node"
+  start search "PYTHONNOUSERSITE=1 exec ros2 run drone_companion search_node"
+  start sim_lidar "PYTHONNOUSERSITE=1 exec ros2 run drone_companion sim_lidar_node"
+  start obstacle_guard "PYTHONNOUSERSITE=1 exec ros2 run drone_companion obstacle_guard_node"
+}
+
 start xrce_agent "exec MicroXRCEAgent udp4 -p 8888"
 # PHASE1_SIM marks the Gazebo server so phase1_down.sh stops only this one.
-start px4 "PHASE1_SIM=1 HEADLESS=1 exec '$REPO_DIR/simulation/launch_simulation.sh' headless"
+if [ "${CAMERA:-0}" = 1 ]; then
+  start_camera_sim
+else
+  start px4 "PHASE1_SIM=1 HEADLESS=1 exec '$REPO_DIR/simulation/launch_simulation.sh' headless"
+fi
 start odometry "exec ros2 run drone_companion odometry_subscriber"
 if [ "${GUI:-0}" = 1 ]; then
   # Opt-in: show Gazebo in the VM desktop (the UTM window). PX4's own GUI launch
   # crashes in this VM (Ogre2 on virtio GL), so run the GUI separately with Ogre 1.
-  XAUTH=$(ls /run/user/"$(id -u)"/.mutter-Xwaylandauth.* 2>/dev/null | head -1)
-  [ -n "$XAUTH" ] || { echo "No desktop session; log in on the VM desktop first" >&2; exit 1; }
+  find_desktop
   tmux has-session -t "=gz_gui" 2>/dev/null && tmux kill-session -t "=gz_gui"
   for _ in $(seq 1 30); do gz topic -l 2>/dev/null | grep -q /world/default/ && break; sleep 1; done
-  start gz_gui "PHASE1_SIM=1 DISPLAY=:0 XAUTHORITY='$XAUTH' exec gz sim -g --render-engine ogre"
+  start gz_gui "PHASE1_SIM=1 DISPLAY=:0 XAUTHORITY='$XAUTH' GZ_SIM_RESOURCE_PATH='$REPO_DIR/simulation/models:$PX4_DIR/Tools/simulation/gz/models' exec gz sim -g --render-engine ogre"
   echo "[phase1] Gazebo GUI started in the VM desktop"
 fi
 echo "[phase1] Started: ${SESSIONS[*]}. Logs: /tmp/<session>.log"
