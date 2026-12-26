@@ -96,3 +96,8 @@ test('an unusable plan is an error, not a guess by the rules', async (t) => {
   await fakeOllama(t, () => says([{ tool: 'takeoff', args: {} }, { tool: 'searchArea', args: { target: 'van' } }]));
   await assert.rejects(parseNaturalLanguageCommand('Take off and find the van'), /safe plan/);
 });
+
+test('an area given from its far end is put in order', async (t) => {
+  await fakeOllama(t, () => says([{ tool: 'searchArea', args: { target: 'van', area: { north_min: -12, north_max: -30, east_min: -4, east_max: 9 } } }]));
+  assert.deepEqual((await parseNaturalLanguageCommand('Look for a van'))[0].args.area, { north_min: -30, north_max: -12, east_min: -4, east_max: 9 });
+});

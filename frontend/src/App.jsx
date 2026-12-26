@@ -1,305 +1,170 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { 
-  Play, 
-  Square, 
-  Navigation, 
-  Compass, 
-  Battery, 
-  Activity, 
-  Send, 
-  Terminal, 
-  Video, 
-  CheckCircle2, 
-  Wifi,
-  WifiOff
-} from 'lucide-react';
+import { useState } from 'react';
+import { Check, CircleDashed, Hand, Home, Loader2, PlaneLanding, PlaneTakeoff, X } from 'lucide-react';
+import Candidates from './Candidates.jsx';
+import LiveVideo from './LiveVideo.jsx';
+import { guardText, reading, stepDetail, stepTitle } from './describe.js';
+import { useBackend, useCommand, useHistory } from './useBackend.js';
 
-export default function App() {
-  const [prompt, setPrompt] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [logs, setLogs] = useState([
-    { timestamp: new Date().toLocaleTimeString(), type: 'info', text: 'Dashboard initialized. Ready for drone orchestration.' }
-  ]);
-  
-  const [telemetry, setTelemetry] = useState({
-    latitude: 47.397742,
-    longitude: 8.545594,
-    relativeAltitudeMeters: 0.0,
-    batteryRemainingPercent: 100,
-    flightMode: 'HOLD',
-    isArmed: false,
-  });
+const EXAMPLES = [
+  'Take off to 5 meters and measure the tree',
+  'Take off to 8 meters, then find the white van. Search the area from 15 to 35 m north and from 5 m west to 25 m east at 8 meters.',
+];
+const STATE_ICONS = {
+  waiting: <CircleDashed className="h-4 w-4 text-zinc-600" />,
+  running: <Loader2 className="h-4 w-4 animate-spin text-sky-400 motion-reduce:animate-none" />,
+  done: <Check className="h-4 w-4 text-emerald-400" />,
+  failed: <X className="h-4 w-4 text-red-400" />,
+  stopped: <Hand className="h-4 w-4 text-amber-400" />,
+};
 
-  const [connected, setConnected] = useState(false);
-  const [wsConnected, setWsConnected] = useState(false);
-  const logsEndRef = useRef(null);
-
-  useEffect(() => {
-    const ws = new WebSocket('ws://localhost:4000');
-
-    ws.onopen = () => {
-      setWsConnected(true);
-      addLog('Connected to Cloud Telemetry WebSocket stream.', 'success');
-    };
-
-    ws.onmessage = (event) => {
-      try {
-        const message = JSON.parse(event.data);
-        if (message.type === 'TELEMETRY_UPDATE' && message.data) {
-          setTelemetry(message.data);
-          setConnected(true);
-        }
-      } catch (err) {
-        console.error('Failed to parse WS message:', err);
-      }
-    };
-
-    ws.onclose = () => {
-      setWsConnected(false);
-      addLog('WebSocket telemetry stream disconnected.', 'error');
-    };
-
-    return () => {
-      ws.close();
-    };
-  }, []);
-
-  useEffect(() => {
-    logsEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [logs]);
-
-  const addLog = (text, type = 'info') => {
-    setLogs(prev => [...prev, { timestamp: new Date().toLocaleTimeString(), text, type }]);
-  };
-  const handleConnectDrone = async () => {
-    try {
-      addLog('Connecting to MAVSDK PX4 SITL endpoint...', 'info');
-      const res = await fetch('/api/drone/connect', { method: 'POST' });
-      const data = await res.json();
-      if (data.success) {
-        setConnected(true);
-        addLog(data.message, 'success');
-      } else {
-        addLog('Connection attempt failed: ' + (data.message || 'Unknown error'), 'error');
-      }
-    } catch (err) {
-      addLog('Error connecting to drone: ' + err.message, 'error');
-    }
-  };
-
-  const handleTakeoff = async () => {
-    try {
-      addLog('Initiating drone takeoff to 5m...', 'info');
-      const res = await fetch('/api/drone/takeoff', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ altitude: 5.0 })
-      });
-      const data = await res.json();
-      addLog(`Takeoff response: ${JSON.stringify(data)}`, 'success');
-    } catch (err) {
-      addLog('Takeoff error: ' + err.message, 'error');
-    }
-  };
-
-  const handleLand = async () => {
-    try {
-      addLog('Initiating landing sequence...', 'info');
-      const res = await fetch('/api/drone/land', { method: 'POST' });
-      const data = await res.json();
-      addLog(`Landing response: ${JSON.stringify(data)}`, 'success');
-    } catch (err) {
-      addLog('Landing error: ' + err.message, 'error');
-    }
-  };
-
-  const handleRTL = async () => {
-    try {
-      addLog('Executing Return to Launch (RTL)...', 'info');
-      const res = await fetch('/api/drone/rtl', { method: 'POST' });
-      const data = await res.json();
-      addLog(`RTL response: ${JSON.stringify(data)}`, 'success');
-    } catch (err) {
-      addLog('RTL error: ' + err.message, 'error');
-    }
-  };
-
-  const handleDispatch = async (e) => {
-    e.preventDefault();
-    if (!prompt.trim()) return;
-
-    const userPrompt = prompt;
-    setPrompt('');
-    addLog(`[AI Dispatcher] User command: "${userPrompt}"`, 'info');
-    setLoading(true);
-
-    try {
-      const res = await fetch('/api/drone/dispatch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: userPrompt })
-      });
-      const data = await res.json();
-      addLog(`[AI Dispatcher] Result: ${data.message || JSON.stringify(data)}`, 'success');
-      if (data.actionsExecuted) {
-        data.actionsExecuted.forEach(act => {
-          addLog(`Executed Action -> ${act.action}: ${JSON.stringify(act.result || act)}`, 'success');
-        });
-      }
-    } catch (err) {
-      addLog('Dispatch error: ' + err.message, 'error');
-    } finally {
-      setLoading(false);
-    }
-  };
-
+function Telemetry({ drone, guard }) {
+  const cells = [
+    ['Height', reading(drone?.relativeAltitudeMeters, 1, ' m'), 'altitude'],
+    ['Speed', reading(drone?.groundSpeedMetersPerSecond, 1, ' m/s')],
+    ['Heading', reading(drone?.headingDegrees, 0, '°')],
+    ['Battery', reading(drone?.batteryRemainingPercent, 0, '%'), 'battery'],
+    ['Mode', drone?.flightMode ?? '–', 'mode'],
+    ['Motors', drone ? (drone.isArmed ? 'Armed' : 'Off') : '–', 'armed'],
+    ['Obstacle guard', guardText(guard)],
+    ['Position', drone?.latitude ? `${reading(drone.latitude, 5)}, ${reading(drone.longitude, 5)}` : '–'],
+  ];
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
-      <header className="bg-slate-900 border-b border-slate-800 px-6 py-4 flex items-center justify-between shadow-md">
-        <div className="flex items-center space-x-3">
-          <div className="bg-indigo-600 p-2 rounded-xl text-white">
-            <Navigation className="w-6 h-6" />
-          </div>
-          <div>
-            <h1 className="text-xl font-bold bg-gradient-to-r from-indigo-400 to-cyan-400 bg-clip-text text-transparent">
-              AI-Driven Cloud-to-Edge Drone Orchestration
-            </h1>
-            <p className="text-xs text-slate-400">PX4 SITL Simulator • ROS 2 Companion Computer • MAVSDK</p>
-          </div>
+    <dl aria-label="Telemetry" className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
+      {cells.map(([name, value, id]) => (
+        <div key={name}>
+          <dt className="text-sm text-zinc-400">{name}</dt>
+          <dd data-testid={id} className="text-lg tabular-nums">{value}</dd>
         </div>
-        <div className="flex items-center space-x-4">
-          <div className="flex items-center space-x-2 bg-slate-800 px-3 py-1.5 rounded-full text-xs">
-            {wsConnected ? <span className="text-emerald-400">WS Live</span> : <span className="text-rose-400">WS Disconnected</span>}
-          </div>
-          <button
-            onClick={handleConnectDrone}
-            className={`px-4 py-2 rounded-lg text-xs font-semibold ${connected ? 'bg-emerald-600 text-white' : 'bg-indigo-600 text-white'}`}
-          >
-            {connected ? 'Drone Connected' : 'Connect Drone'}
-          </button>
-        </div>
-      </header>
+      ))}
+    </dl>
+  );
+}
 
-      <main className="flex-1 p-6 grid grid-cols-1 lg:grid-cols-3 gap-6 max-w-[1600px] w-full mx-auto">
-        <div className="flex flex-col space-y-6">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl flex flex-col space-y-4">
-            <h2 className="text-sm font-semibold text-indigo-400 flex items-center space-x-2">
-              <Terminal className="w-4 h-4" />
-              <span>AI Mission Dispatcher</span>
-            </h2>
-            <p className="text-xs text-slate-400">
-              Type free-flowing natural language instructions to control the drone.
-            </p>
-            <form onSubmit={handleDispatch} className="space-y-3">
-              <textarea
-                rows="3"
-                value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
-                placeholder="e.g., Take off, fly to latitude 47.397, longitude 8.545, and measure tree height."
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm text-slate-200 resize-none focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full bg-indigo-600 hover:bg-indigo-500 text-white py-2.5 rounded-xl text-sm font-medium flex items-center justify-center space-x-2"
-              >
-                <Send className="w-4 h-4" />
-                <span>{loading ? 'Processing...' : 'Dispatch Mission'}</span>
-              </button>
-            </form>
-          </div>
-
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl flex flex-col space-y-4">
-            <h2 className="text-sm font-semibold text-slate-300 flex items-center space-x-2">
-              <Compass className="w-4 h-4 text-cyan-400" />
-              <span>Manual Flight Controls</span>
-            </h2>
-            <div className="grid grid-cols-2 gap-3">
-              <button onClick={handleTakeoff} className="bg-emerald-600/20 text-emerald-300 py-2.5 rounded-xl text-xs flex items-center justify-center space-x-2">
-                <Play className="w-4 h-4" /><span>Takeoff (5m)</span>
-              </button>
-              <button onClick={handleLand} className="bg-amber-600/20 text-amber-300 py-2.5 rounded-xl text-xs flex items-center justify-center space-x-2">
-                <Square className="w-4 h-4" /><span>Land</span>
-              </button>
-              <button onClick={handleRTL} className="col-span-2 bg-cyan-600/20 text-cyan-300 py-2.5 rounded-xl text-xs flex items-center justify-center space-x-2">
-                <Navigation className="w-4 h-4" /><span>Return to Launch (RTL)</span>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex flex-col space-y-6">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl flex flex-col space-y-4">
-            <h2 className="text-sm font-semibold text-cyan-400 flex items-center space-x-2">
-              <Activity className="w-4 h-4" /><span>Live Telemetry Stream</span>
-            </h2>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800">
-                <span className="text-xs text-slate-500 block">Latitude</span>
-                <span className="text-sm font-mono font-bold text-slate-200">{telemetry.latitude.toFixed(6)}</span>
-              </div>
-              <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800">
-                <span className="text-xs text-slate-500 block">Longitude</span>
-                <span className="text-sm font-mono font-bold text-slate-200">{telemetry.longitude.toFixed(6)}</span>
-              </div>
-              <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800">
-                <span className="text-xs text-slate-500 block">Relative Altitude</span>
-                <span className="text-sm font-mono font-bold text-emerald-400">{telemetry.relativeAltitudeMeters.toFixed(2)} m</span>
-              </div>
-              <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800">
-                <span className="text-xs text-slate-500 block">Battery Level</span>
-                <span className="text-sm font-mono font-bold text-cyan-400 flex items-center space-x-1">
-                  <Battery className="w-4 h-4" /><span>{telemetry.batteryRemainingPercent}%</span>
-                </span>
-              </div>
-              <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800">
-                <span className="text-xs text-slate-500 block">Flight Mode</span>
-                <span className="text-xs font-mono font-bold text-indigo-300">{telemetry.flightMode}</span>
-              </div>
-              <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800">
-                <span className="text-xs text-slate-500 block">Armed</span>
-                <span className={`text-xs font-mono font-bold ${telemetry.isArmed ? 'text-emerald-400' : 'text-rose-400'}`}>
-                  {telemetry.isArmed ? 'ARMED' : 'DISARMED'}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl flex flex-col space-y-3">
-            <h2 className="text-sm font-semibold text-purple-400 flex items-center space-x-2">
-              <Video className="w-4 h-4" /><span>Companion Edge Vision (ROS 2)</span>
-            </h2>
-            <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 text-xs space-y-1">
-              <div>Subscribed: <span className="font-mono text-slate-200">/camera/image_raw</span></div>
-              <div>Published: <span className="font-mono text-slate-200">/companion/tree_measurement</span></div>
-              <div>Estimated Height: <span className="font-mono font-bold text-emerald-400">12.4 meters</span></div>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex flex-col space-y-6">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl flex flex-col h-[520px]">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-sm font-semibold text-slate-300 flex items-center space-x-2">
-                <Terminal className="w-4 h-4 text-indigo-400" /><span>Execution Log</span>
-              </h2>
-              <button onClick={() => setLogs([])} className="text-xs text-slate-500 hover:text-slate-300">Clear</button>
-            </div>
-            <div className="flex-1 bg-slate-950 border border-slate-800 rounded-xl p-4 overflow-y-auto font-mono text-xs space-y-2">
-              {logs.map((log, idx) => (
-                <div key={idx} className="flex items-start space-x-2">
-                  <span className="text-slate-600">[{log.timestamp}]</span>
-                  <span className={log.type === 'error' ? 'text-rose-400' : log.type === 'success' ? 'text-emerald-400' : 'text-slate-300'}>
-                    {log.text}
-                  </span>
-                </div>
-              ))}
-              <div ref={logsEndRef} />
-            </div>
-          </div>
-        </div>
-      </main>
+function Mission({ mission }) {
+  if (!mission) return <p className="text-sm text-zinc-400">No task yet.</p>;
+  return (
+    <div data-testid="mission" data-state={mission.state} aria-live="polite">
+      <p className="text-sm text-zinc-300">{mission.prompt}</p>
+      {mission.state === 'planning' && <p className="mt-3 flex items-center gap-2 text-sm text-zinc-400">{STATE_ICONS.running} Working out the steps</p>}
+      {mission.state === 'done' && mission.steps.length === 0 && <p className="mt-3 text-sm text-amber-300">I found nothing to fly in that. Try naming an action.</p>}
+      <ol className="mt-3 space-y-2">
+        {mission.steps.map((step, i) => (
+          <li key={i} className="flex gap-3">
+            <span className="mt-0.5" title={step.state}>{STATE_ICONS[step.state]}</span>
+            <span className={step.state === 'waiting' ? 'text-zinc-500' : ''}>
+              {stepTitle(step)}
+              {stepDetail(step) && <span className="block text-sm text-zinc-400">{stepDetail(step)}</span>}
+            </span>
+          </li>
+        ))}
+      </ol>
+      {mission.error && <p className={`mt-3 text-sm ${mission.state === 'stopped' ? 'text-amber-300' : 'text-red-300'}`}>{mission.error}</p>}
     </div>
   );
 }
 
+function Override({ icon: Icon, children, className, ...props }) {
+  return (
+    <button type="button" {...props} className={`flex items-center gap-2 rounded px-4 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-40 ${className}`}>
+      <Icon className="h-4 w-4" />{children}
+    </button>
+  );
+}
+
+export default function App() {
+  const { online, drone, guard, mission, search } = useBackend();
+  const history = useHistory(mission);
+  const { problem, send, dismiss } = useCommand();
+  const [prompt, setPrompt] = useState('');
+
+  const busy = Boolean(mission && !mission.endedAt);
+  const flying = Boolean(drone?.isArmed);
+  const canSend = Boolean(drone) && !busy && prompt.trim() !== '';
+  const link = !online ? ['bg-red-400', 'Backend not reachable'] : drone ? ['bg-emerald-400', 'Drone connected'] : ['bg-amber-400', 'Waiting for the drone'];
+
+  const submit = (event) => {
+    event.preventDefault();
+    if (!canSend) return;
+    // The reply comes only when the task is over; progress arrives over the WebSocket meanwhile.
+    send('/api/ai/dispatch', { prompt: prompt.trim() });
+    setPrompt('');
+  };
+
+  return (
+    <div className="mx-auto max-w-[1400px] px-4 pb-12 sm:px-6">
+      <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 bg-zinc-950 py-3">
+        <p className="flex items-center gap-2 text-sm" data-testid="link">
+          <span className={`h-2 w-2 rounded-full ${link[0]}`} />{link[1]}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Override icon={PlaneTakeoff} disabled={!drone || flying || busy} onClick={() => send('/api/drone/takeoff', { altitude: 5 })} className="border border-zinc-700 hover:border-zinc-500">Take off</Override>
+          <Override icon={Home} disabled={!flying} onClick={() => send('/api/drone/rtl')} className="border border-zinc-700 hover:border-zinc-500">Return</Override>
+          <Override icon={PlaneLanding} disabled={!flying} onClick={() => send('/api/drone/land')} className="border border-zinc-700 hover:border-zinc-500">Land</Override>
+          <Override icon={Hand} disabled={!flying && !busy} onClick={() => send('/api/drone/stop')} className="bg-red-600 text-white hover:bg-red-500">Stop</Override>
+        </div>
+      </header>
+
+      {problem && problem !== mission?.error && (
+        <p role="alert" className="mt-4 flex items-start justify-between gap-4 rounded bg-red-950 px-4 py-3 text-sm text-red-200">
+          {problem}
+          <button type="button" onClick={dismiss} aria-label="Dismiss"><X className="h-4 w-4" /></button>
+        </p>
+      )}
+
+      <main className="mt-6 space-y-8">
+        <div className="grid gap-8 lg:grid-cols-[3fr_2fr]">
+          <div className="space-y-6">
+            <LiveVideo />
+            <Telemetry drone={drone} guard={guard} />
+          </div>
+
+          <div className="space-y-8">
+            <form onSubmit={submit}>
+              <label htmlFor="prompt" className="text-lg font-medium">What should the drone do?</label>
+              <textarea
+                id="prompt" rows="4" value={prompt} onChange={(e) => setPrompt(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) submit(e); }}
+                className="mt-3 w-full resize-y rounded-md border border-zinc-700 bg-zinc-900 p-3 focus:border-sky-400 focus:outline-none"
+              />
+              <button type="submit" disabled={!canSend} className="mt-2 w-full rounded-md bg-sky-500 py-2.5 font-medium text-zinc-950 hover:bg-sky-400 disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-500">
+                {busy ? 'Busy with the task below' : 'Send'}
+              </button>
+              {!mission && (
+                <div className="mt-4 space-y-2 text-sm">
+                  <p className="text-zinc-400">For example:</p>
+                  {EXAMPLES.map((e) => (
+                    <button key={e} type="button" onClick={() => setPrompt(e)} className="block text-left text-sky-300 hover:underline">{e}</button>
+                  ))}
+                </div>
+              )}
+            </form>
+
+            <section aria-label="Task">
+              <h2 className="mb-2 text-lg font-medium">Task</h2>
+              <Mission mission={mission} />
+            </section>
+
+            {history.length > 0 && (
+              <section aria-label="Earlier tasks">
+                <h2 className="mb-2 text-sm text-zinc-400">Earlier</h2>
+                <ul className="space-y-2 text-sm">
+                  {history.map((m) => (
+                    <li key={m.startedAt} className="flex gap-3">
+                      <span className="mt-0.5" title={m.state}>{STATE_ICONS[m.state]}</span>
+                      <span className="text-zinc-400">
+                        {m.prompt}
+                        {m.steps.map(stepDetail).filter(Boolean).slice(-1).map((d) => <span key={d} className="block text-zinc-500">{d}</span>)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </div>
+        </div>
+
+        <Candidates search={search} canGo={flying && !busy} onGo={(id) => send('/api/drone/search/confirm', { id })} />
+      </main>
+    </div>
+  );
+}
