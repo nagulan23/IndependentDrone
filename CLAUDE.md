@@ -1,6 +1,9 @@
 # IndependentDrone
 
-Source of truth: `Documents/` (architecture and stack; do not redesign), `CONTRACT.md` (ports, schemas), `docs/progress.md` (phase status).
+Source of truth: `Documents/` (original design and stack; do not redesign), `docs/ARCHITECTURE_AND_SETUP.md` (how the system is split and set up), `CONTRACT.md` (ports, schemas), `docs/progress.md` (phases, open items, log).
+
+## Documents
+One document per purpose, edited in place. Do not add a second plan, handoff or guide for something a document already covers, and do not label work as old or new phases. A new phase goes in the phase table in `docs/progress.md`; a new limit or defect goes in its Open items; an interface change goes in `CONTRACT.md` in the same change.
 
 ## Two machines
 | Where | Runs | Path |
@@ -22,7 +25,7 @@ NEVER run PX4 SITL, Gazebo, MicroXRCEAgent, ROS 2 nodes, or dev servers in the f
 - Long builds follow the same tmux rule.
 - Stop only sessions you started, by name.
 
-## Phase 1 commands (on `drone-vm`, from `~/IndependentDrone`)
+## Commands (run on `drone-vm` from `~/IndependentDrone` unless it says Mac)
 - Build: `simulation/phase1_build.sh`
 - Start / stop: `simulation/phase1_up.sh` / `simulation/phase1_down.sh`. Add `GUI=1` to the start command to see Gazebo in the VM desktop (UTM window).
 - Self-checks: `simulation/phase1_check.sh` (odometry), `simulation/phase2_check.sh` (takeoff and land; start the sim first)

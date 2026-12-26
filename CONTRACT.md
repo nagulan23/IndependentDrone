@@ -70,7 +70,7 @@ The `car_tracker` node finds the largest red blob (hue wraps around 0), turns it
 
 The backend searches by panning the gimbal (the nose does not turn while it looks), then flies to the car with `DO_REPOSITION`, aiming 2 s ahead of a moving car. It looks straight down once within 3 m. Note: PX4 turns the nose toward its destination when repositioning, so the heading does change in flight. `simulation/phase4_car.sh [east north]` places the red car (default 12 m west, 5 m north) and a blue decoy; `--drive ve vn [s]` drives it, `--truth` prints true positions.
 
-## Obstacle guard (Phase 4 extension: general-purpose search, step 1)
+## Obstacle guard (Phase 4)
 The `obstacle_guard` node reads `/lidar/scan` and PX4's velocity. When something lies inside the drone's stopping distance in the direction it is moving (3 m + 1 s of travel + v^2 / 2*2 m/s^2, within +-35 degrees), it takes over: PX4 Offboard mode with a zero-velocity command, then Hold once the drone is still. It overrides any plan and never plans a way round. Hovering next to an obstacle is allowed; only movement toward it is stopped. Tunable with the ROS parameters `clearance_meters`, `reaction_seconds`, `deceleration`, `cone_degrees`.
 `GET http://192.168.64.3:8093/guard` and `GET /api/drone/safety` (backend):
 `{"state":"blocked","nearest_meters":null,"speed":0.0,"stopping":false,"blocked":{"obstacle_meters":12.1,"speed":4.5,"north":0.0,"east":-49.8},"stop_distance_meters":3.0,"age_ms":50}`
@@ -80,7 +80,7 @@ PX4 takes companion commands on versioned topics: publish `VehicleCommand` to `/
 
 The simulation's Gazebo lidar needs the Ogre 2 renderer, which crashes on the VM, so `sim_lidar_node` computes the scan from the boxes, ellipsoids and cylinders in the world (cars, tree, wall; not meshes), at the drone's height. A real drone publishes a real lidar on `/lidar/scan` and nothing else changes. `simulation/phase4_wall.sh [east north]` places a wall, `--remove` removes it.
 
-## Area search (Phase 4 extension: general-purpose search, step 2)
+## Area search (Phase 4)
 The ground gives a colour and a rectangle; the drone flies the sweep itself and reports candidates. The `search` node needs a flying drone, and a gimbal pointing straight down (the backend does that first). Colours: red, orange, yellow, green, blue (a table in `target_detection.py`; adding one is one row), or `any`: whatever stands out from the ground's own colour (see Phase 5). The sweep is a lawn-mower pattern with 30 % overlap between lanes, lane width from the camera's field of view and the height. Each sighting is placed on the ground with the gimbal's measured attitude and merged with others within 1.5 m; a candidate needs at least 2 sightings and keeps its best frame, with a box drawn on it. A stop by the obstacle guard ends the search as `blocked`; the candidates found so far are kept.
 `POST http://192.168.64.3:8094/search/start` `{"colour":"red","area":{"north_min":15,"north_max":35,"east_min":-5,"east_max":25},"altitude":6,"look":"down","pitch_deg":35}` (metres north and east of home; optional `overlap`, `speed`), `POST /search/stop`, `GET /search` (`state` is `idle`, `searching`, `finished`, `blocked`, `failed` or `stopped`, with `reason`, `waypoint` and `waypoints`), `GET /candidates`, `GET /candidates/<id>.jpg` (whole frame, candidate marked), `GET /candidates/<id>/crop.jpg` (448x448, the candidate cut out and enlarged, nothing drawn on it).
 `{"candidates":[{"id":2,"north_meters":27.14,"east_meters":12.0,"latitude":47.39821,"longitude":8.54633,"sightings":19,"frame":"/candidates/2.jpg","crop":"/candidates/2/crop.jpg"}]}`
@@ -156,18 +156,5 @@ A car hover returns `{"status":"HOVERING_OVER_CAR","offsetMeters":0.2,"altitude"
 
 A search returns `{"status":"SEARCH_FINISHED","colour":"red","candidates":[...]}` (or `SEARCH_BLOCKED` with a `reason`) once the sweep ends; it fails with HTTP 500 if the sweep fails or does not end in 240 s. A confirm returns `{"status":"GOING_TO_CANDIDATE",...}` straight away.
 
-## Known gaps
-- Search finds things by colour only (or a marker, not yet wired in). It cannot tell a red RC car from a red flower pot: that is the operator's job, from the frames. Looking down misses things under trees or roofs, and tilted views give rougher positions; there is no verify pass that flies up close to each candidate, and no open-vocabulary detector on the drone. With a `target`, the vision model on the Mac does tell them apart, from one picture each.
-- The `any` detector has only been tried on the simulator's plain lawn. Grass, gravel or paving with strong patterns will give false candidates, and things about as dark and dull as the ground are missed.
-- The vision model has only been tested on simulator pictures.
-- A search needs the drone airborne and the area free of obstacles at the flying height; the obstacle guard stops the search rather than steering round.
-- The simulated lidar sees only boxes, ellipsoids and cylinders at the drone's own height: a low obstacle under the drone, or a mesh, is invisible to it. The guard stops the drone but does not steer round the obstacle.
-- The guard watches only horizontal movement toward an obstacle; climbing and descending are not checked.
-- The car is found by colour only: any other red object would be followed. It must be on flat ground and no faster than about 5 m/s.
-- The gimbal is controlled from the ground at about 2 Hz; a faster loop on the companion would hold a fast car more tightly.
-- The landing gear hides parts of the downward camera's view, so a pad directly behind a leg may not be seen.
-- Only trees can be measured: `target_object` is echoed back, not used to choose what to look for.
-- The dashboard still shows a hardcoded 12.4 m; it does not read the real result yet.
-- `fly-to` is covered by the car chase only; the `flyTo` AI tool has no check of its own.
-- The React dashboard in `frontend/` came from the VM and has not been built or run here.
-- The Mac address `192.168.64.1` is assumed to stay fixed on the UTM network.
+## Limits and open items
+Known limits of these interfaces, and everything else not yet done, are listed under Open items in `docs/progress.md`.
