@@ -77,3 +77,31 @@ test('confirming a candidate flies to its position', async () => {
   assert.equal(r.status, 'GOING_TO_CANDIDATE');
   await assert.rejects(confirmCandidate({ drone, companion, id: 9 }), /No candidate 9; there are 3/);
 });
+
+test('a target in words is ranked by the vision model, likeliest first', async () => {
+  const { log, drone, companion } = scene({ candidates: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }] });
+  companion.candidateCrop = async (id) => id;
+  const verdicts = { 1: 0.01, 2: 0.2, 4: 0.95 };
+  const ask = async ({ image, question }) => {
+    assert.match(question, /white van/);
+    if (!verdicts[image]) throw new Error('model stopped');
+    return { answer: verdicts[image] >= 0.5 ? 'yes' : 'no', confidence: 0, likelihood: verdicts[image] };
+  };
+  const r = await searchArea({ drone, companion, ask, target: 'white van', colour: 'white', area, pollMs: 1, log() {} });
+  assert.equal(log.started.colour, 'any');           // the drone does not know white
+  assert.deepEqual(r.candidates.map((c) => c.id), [4, 2, 3, 1]); // 3 could not be judged
+  assert.deepEqual(r.candidates.map((c) => c.vision.verdict), ['likely', 'possible', 'possible', 'unlikely']);
+  assert.equal(r.candidates[2].vision.error, 'model stopped');
+});
+
+test('a colour the drone knows narrows a search for a target', async () => {
+  const { log, drone, companion } = scene({});
+  await searchArea({ drone, companion, target: 'toy car', colour: 'blue', area, pollMs: 1, log() {} });
+  assert.equal(log.started.colour, 'blue');
+});
+
+test('a search for nothing in particular is refused before anything moves', async () => {
+  const { log, drone, companion } = scene({});
+  await assert.rejects(searchArea({ drone, companion, area, log() {} }), /what to look for/);
+  assert.deepEqual(log.gimbal, []);
+});

@@ -8,6 +8,7 @@ import { hoverOverCar } from './chase.js';
 import { confirmCandidate, searchArea } from './search.js';
 import { CompanionClient } from './companion.js';
 import { parseNaturalLanguageCommand } from './llm.js';
+import { askVision, BadQuestion } from './vision.js';
 
 
 dotenv.config();
@@ -17,6 +18,7 @@ const server = http.createServer(app);
 const wss = new WebSocketServer({ server });
 
 app.use(cors());
+app.use('/api/vision', express.json({ limit: '15mb' })); // photos; before the small default limit
 app.use(express.json());
 
 const drone = new DroneController(process.env.MAVSDK_SYSTEM_ADDRESS || 'udp://:14550');
@@ -118,11 +120,26 @@ app.post('/api/drone/measure', async (req, res) => {
   }
 });
 
-// Sweep an area for things of one colour; returns candidates with positions and frame links
+// Ask the vision model a yes/no question about a photo (base64 JPEG or PNG)
+app.post('/api/vision/ask', async (req, res) => {
+  try {
+    const { image, question, box = true } = req.body || {};
+    if (typeof image !== 'string' || typeof question !== 'string') {
+      return res.status(400).json({ error: 'image (base64) and question are required' });
+    }
+    const bytes = Buffer.from(image.replace(/^data:image\/\w+;base64,/, ''), 'base64');
+    res.json(await askVision({ image: bytes, question, wantBox: box }));
+  } catch (error) {
+    res.status(error instanceof BadQuestion ? 400 : 502).json({ error: error.message });
+  }
+});
+
+// Sweep an area for a thing described in words (target), of one colour, or both. With a target
+// the vision model looks at each candidate and the likeliest comes first.
 app.post('/api/drone/search', async (req, res) => {
   try {
-    const { colour, area, altitude = 6, look = 'down', pitch_deg: pitchDeg = 35 } = req.body || {};
-    res.json(await searchArea({ drone, companion, colour, area, altitude, look, pitchDeg }));
+    const { target, colour, area, altitude, look, pitch_deg: pitchDeg } = req.body || {};
+    res.json(await searchArea({ drone, companion, ask: askVision, target, colour, area, altitude, look, pitchDeg }));
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -221,7 +238,7 @@ app.post(['/api/ai/dispatch', '/api/drone/dispatch'], async (req, res) => {
       } else if (action.tool === 'returnToLaunch') {
         executionResults.push(await drone.returnToLaunch());
       } else if (action.tool === 'searchArea') {
-        executionResults.push(await searchArea({ drone, companion, ...action.args }));
+        executionResults.push(await searchArea({ ...action.args, drone, companion, ask: askVision }));
       } else if (action.tool === 'hoverOverCar') {
         executionResults.push(await chase({ followSeconds: action.args?.followSeconds || 0 }));
       } else if (action.tool === 'landOnPad') {

@@ -9,6 +9,7 @@ VM: `192.168.64.3` (`ssh drone-vm`). Mac on the UTM network: `192.168.64.1`.
 | :-- | :-- | :-- | :-- |
 | React frontend | Mac | TCP 3000 | expected |
 | Backend HTTP + WebSocket | Mac | TCP 4000 | code |
+| Ollama (language and vision models) | Mac | TCP 11434 | verified |
 | MicroXRCEAgent | VM only | UDP 8888 | verified |
 | MAVLink ground-station link | VM (src 14591) -> Mac | UDP 14550 | verified |
 | Companion vision results | VM | TCP 8090 (HTTP) | verified |
@@ -80,11 +81,28 @@ PX4 takes companion commands on versioned topics: publish `VehicleCommand` to `/
 The simulation's Gazebo lidar needs the Ogre 2 renderer, which crashes on the VM, so `sim_lidar_node` computes the scan from the boxes, ellipsoids and cylinders in the world (cars, tree, wall; not meshes), at the drone's height. A real drone publishes a real lidar on `/lidar/scan` and nothing else changes. `simulation/phase4_wall.sh [east north]` places a wall, `--remove` removes it.
 
 ## Area search (Phase 4 extension: general-purpose search, step 2)
-The ground gives a colour and a rectangle; the drone flies the sweep itself and reports candidates. The `search` node needs a flying drone, and a gimbal pointing straight down (the backend does that first). Colours: red, orange, yellow, green, blue (a table in `target_detection.py`; adding one is one row). The sweep is a lawn-mower pattern with 30 % overlap between lanes, lane width from the camera's field of view and the height. Each sighting is placed on the ground with the gimbal's measured attitude and merged with others within 1.5 m; a candidate needs at least 2 sightings and keeps its best frame, with a box drawn on it. A stop by the obstacle guard ends the search as `blocked`; the candidates found so far are kept.
-`POST http://192.168.64.3:8094/search/start` `{"colour":"red","area":{"north_min":15,"north_max":35,"east_min":-5,"east_max":25},"altitude":6,"look":"down","pitch_deg":35}` (metres north and east of home; optional `overlap`, `speed`), `POST /search/stop`, `GET /search` (`state` is `idle`, `searching`, `finished`, `blocked`, `failed` or `stopped`, with `reason`, `waypoint` and `waypoints`), `GET /candidates`, `GET /candidates/<id>.jpg`.
-`{"candidates":[{"id":2,"north_meters":27.14,"east_meters":12.0,"latitude":47.39821,"longitude":8.54633,"sightings":19,"frame":"/candidates/2.jpg"}]}`
+The ground gives a colour and a rectangle; the drone flies the sweep itself and reports candidates. The `search` node needs a flying drone, and a gimbal pointing straight down (the backend does that first). Colours: red, orange, yellow, green, blue (a table in `target_detection.py`; adding one is one row), or `any`: whatever stands out from the ground's own colour (see Phase 5). The sweep is a lawn-mower pattern with 30 % overlap between lanes, lane width from the camera's field of view and the height. Each sighting is placed on the ground with the gimbal's measured attitude and merged with others within 1.5 m; a candidate needs at least 2 sightings and keeps its best frame, with a box drawn on it. A stop by the obstacle guard ends the search as `blocked`; the candidates found so far are kept.
+`POST http://192.168.64.3:8094/search/start` `{"colour":"red","area":{"north_min":15,"north_max":35,"east_min":-5,"east_max":25},"altitude":6,"look":"down","pitch_deg":35}` (metres north and east of home; optional `overlap`, `speed`), `POST /search/stop`, `GET /search` (`state` is `idle`, `searching`, `finished`, `blocked`, `failed` or `stopped`, with `reason`, `waypoint` and `waypoints`), `GET /candidates`, `GET /candidates/<id>.jpg` (whole frame, candidate marked), `GET /candidates/<id>/crop.jpg` (448x448, the candidate cut out and enlarged, nothing drawn on it).
+`{"candidates":[{"id":2,"north_meters":27.14,"east_meters":12.0,"latitude":47.39821,"longitude":8.54633,"sightings":19,"frame":"/candidates/2.jpg","crop":"/candidates/2/crop.jpg"}]}`
 `look` says how the camera is pointed (the backend moves the gimbal, the node only reads where it points): `down` (default; small things on open ground, exact positions), `forward` (tilted `pitch_deg` below the horizon, 15 to 60; sees the sides of upright things, wider lanes) or `wiper` (forward, swinging 35 degrees left and right every 4 s at 25 deg/s). Tilted views aim at 0.5 m above the ground (`object_height` overrides), ignore sightings farther than 18 m, and merge sightings within 2.5 m, so their positions are rougher (within about 0.3 m in the garden check, but expect more in the field). Lanes use the width seen at the middle of the picture, at most 10 m ahead. The wide camera (114 degrees) also sees upright things from the side when looking down, so `down` is not blind to them; tilting mainly covers more ground per lane and works at a distance.
 The node listens to the camera only while searching: an idle listener slowed the car tracker. `simulation/phase4_garden.sh [east north]` places a red RC car (default 12 east, 27 north), a red flower pot and a blue toy car; `--truth` and `--remove`.
+
+## Ground vision and LLM (Phase 5)
+Both models run in Ollama on the Mac. `OLLAMA_HOST`, `VISION_MODEL`, `OLLAMA_MODEL` (planner) and `OLLAMA_FALLBACK_MODEL` override the defaults in `vision.js` and `llm.js`.
+
+`POST /api/vision/ask` `{"image":"<base64 JPEG or PNG>","question":"Is there an open door?","box":true}` (at most 15 MB; `box` optional, default true):
+`{"answer":"yes","confidence":0.74,"likelihood":0.74,"box":{"x":287,"y":231,"width":128,"height":106},"model":"qwen2.5vl:7b"}`
+`answer` is `yes`, `no` or `unsure`. `confidence` is the probability the model gave to its answer against the opposite one, not a measured accuracy; `likelihood` is the probability of yes. The model is cautious, so compare likelihoods between pictures rather than trust the plain no: a right description can score 0.2 where a wrong one scores 0.00. `box` is in the photo's pixels, asked for only after a yes, and null when there is none. HTTP 400: not a photo, or no question. HTTP 502: Ollama or the model failed.
+
+**Planning.** `qwen2.5-coder:7b` plans (18 of 18 on `eval_planner.js`; the vision model got 14 of 18 and mistook north for south, so it does not plan). `OLLAMA_FALLBACK_MODEL` is empty by default. The rule-based parser is used only when no model can be reached. A plan with an unknown step or a missing number is refused whole (HTTP 500, "Could not make a safe plan"), never flown in part.
+
+**Ranked search.** A search takes a `target` in words, a `colour`, or both. With a target the drone looks for `any`, or for the colour if it is one the drone knows; then the vision model is asked about each candidate's crop, and the candidates come back likeliest first, each with `"vision":{"verdict":"possible","answer":"no","confidence":0.5752,"likelihood":0.4248}`. `verdict` is `likely` (0.5 or more), `possible` (0.05 to 0.5, or not judged) or `unlikely`; use it rather than `answer`. The limits come from simulator pictures only. A candidate the model could not judge is `unsure`, with an `error`, and stays in the list. The drone does not go to any candidate until one is confirmed.
+
+Each keeps the picture that shows it from about 45 degrees, because the model does not recognise a van from its roof.
+
+**The `any` detector** takes the median colour of the ground in view and reports what differs in colour or is clearly brighter. Darker shades of the ground count as shadow. Things cut off by the edge of the picture, or more than 2 m outside the area, are ignored; sightings within 3 m are merged. It needs fairly even ground, such as the simulator's lawn.
+
+`simulation/phase5_objects.sh` places a lawn, a white van (4 east, 21 north), a person (11, 32), a house with a closed and an open door (8, 50) and moves the red car to 17, 24; `--truth`, `--remove`.
 
 ## MAVLink link
 PX4 sends from `drone-vm` UDP 14591 to the Mac, started by `simulation/phase3_link.sh` (default Mac address `192.168.64.1`). The backend replies to the address PX4 sends from, and sends a ground-station heartbeat (system 255) once a second, which satisfies PX4's "connection to the GCS" arming check. The backend takes off by arming, then `MAV_CMD_NAV_TAKEOFF`; lands with `NAV_LAND`; flies with `DO_REPOSITION`.
@@ -117,7 +135,8 @@ On connect the server sends `{"type":"CONNECTED","message":"..."}`. `GET /api/dr
 | `POST /api/drone/rtl` | none |
 | `POST /api/drone/land-on-pad` | none |
 | `GET /api/drone/safety` | none |
-| `POST /api/drone/search` | `{"colour": "red", "area": {"north_min": 15, "north_max": 35, "east_min": -5, "east_max": 25}, "altitude": 6, "look": "down", "pitch_deg": 35}` (`look`, `pitch_deg` optional) |
+| `POST /api/vision/ask` | `{"image": "<base64>", "question": "Is there an open door?", "box": true}` |
+| `POST /api/drone/search` | `{"target": "white van", "colour": "red", "area": {"north_min": 15, "north_max": 35, "east_min": -5, "east_max": 25}, "altitude": 6, "look": "down", "pitch_deg": 35}` (`target` or `colour` needed; `altitude`, `look`, `pitch_deg` optional) |
 | `GET /api/drone/search/candidates` | none |
 | `GET /api/drone/search/candidates/:id/frame` | none (JPEG) |
 | `POST /api/drone/search/confirm` | `{"id": 2, "altitude": 6}` |
@@ -127,7 +146,7 @@ On connect the server sends `{"type":"CONNECTED","message":"..."}`. `GET /api/dr
 | `POST /api/ai/dispatch` (alias `/api/drone/dispatch`) | `{"prompt": "Take off to 10 meters"}` |
 
 AI tool calls: `{"actions":[{"tool":"takeoff","args":{"altitude":5}}]}`
-Tools: `takeoff(altitude)`, `land()`, `flyTo(latitude, longitude, altitude)`, `measureTarget(target_object)`, `hoverOverCar(followSeconds)`, `searchArea(colour, area, altitude)`, `landOnPad()`, `returnToLaunch()`.
+Tools: `takeoff(altitude)`, `land()`, `flyTo(latitude, longitude, altitude)`, `measureTarget(target_object)`, `hoverOverCar(followSeconds)`, `searchArea(target, colour, area, altitude, look)`, `landOnPad()`, `returnToLaunch()`.
 
 A measurement waits for any climb to finish, then returns `{"status":"TARGET_MEASURED","target":"tree","estimatedHeightMeters":6.0,"distanceMeters":15.0,"confidence":0.95}`. If there is no stable result in 15 s, the request fails with HTTP 500 and the reason. `COMPANION_URL` overrides the vision node's address.
 
@@ -138,7 +157,9 @@ A car hover returns `{"status":"HOVERING_OVER_CAR","offsetMeters":0.2,"altitude"
 A search returns `{"status":"SEARCH_FINISHED","colour":"red","candidates":[...]}` (or `SEARCH_BLOCKED` with a `reason`) once the sweep ends; it fails with HTTP 500 if the sweep fails or does not end in 240 s. A confirm returns `{"status":"GOING_TO_CANDIDATE",...}` straight away.
 
 ## Known gaps
-- Search finds things by colour only (or a marker, not yet wired in). It cannot tell a red RC car from a red flower pot: that is the operator's job, from the frames. Looking down misses things under trees or roofs, and tilted views give rougher positions; there is no verify pass that flies up close to each candidate, and no open-vocabulary detector yet.
+- Search finds things by colour only (or a marker, not yet wired in). It cannot tell a red RC car from a red flower pot: that is the operator's job, from the frames. Looking down misses things under trees or roofs, and tilted views give rougher positions; there is no verify pass that flies up close to each candidate, and no open-vocabulary detector on the drone. With a `target`, the vision model on the Mac does tell them apart, from one picture each.
+- The `any` detector has only been tried on the simulator's plain lawn. Grass, gravel or paving with strong patterns will give false candidates, and things about as dark and dull as the ground are missed.
+- The vision model has only been tested on simulator pictures.
 - A search needs the drone airborne and the area free of obstacles at the flying height; the obstacle guard stops the search rather than steering round.
 - The simulated lidar sees only boxes, ellipsoids and cylinders at the drone's own height: a low obstacle under the drone, or a mesh, is invisible to it. The guard stops the drone but does not steer round the obstacle.
 - The guard watches only horizontal movement toward an obstacle; climbing and descending are not checked.

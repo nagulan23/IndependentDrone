@@ -49,8 +49,13 @@ class Candidates:
         self.min_sightings = min_sightings
         self._items = []
 
-    def add(self, north, east, quality, frame_jpeg):
-        """quality: bigger is better; the best frame and the average place are kept."""
+    def add(self, north, east, quality, picture):
+        """quality: bigger is better; the best picture and the average place are kept.
+
+        picture is whatever should be kept, or a function that makes it (called only when kept).
+        """
+        def kept():
+            return picture() if callable(picture) else picture
         for item in self._items:
             if math.hypot(item['north'] - north, item['east'] - east) <= self.merge_radius:
                 n = item['sightings']
@@ -58,10 +63,10 @@ class Candidates:
                 item['east'] = (item['east'] * n + east) / (n + 1)
                 item['sightings'] = n + 1
                 if quality > item['quality']:
-                    item['quality'], item['frame'] = quality, frame_jpeg
+                    item['quality'], item['frame'] = quality, kept()
                 return
         self._items.append({'north': north, 'east': east, 'quality': quality,
-                            'frame': frame_jpeg, 'sightings': 1})
+                            'frame': kept(), 'sightings': 1})
 
     def confirmed(self):
         """Candidates seen enough times, most sightings first, with stable ids 1, 2, ..."""

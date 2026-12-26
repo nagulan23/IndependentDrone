@@ -10,7 +10,8 @@ Written 2026-12-26. This is roadmap items 4 and 5 of `PLAN_general_purpose_drone
 | :-- | :-- | :-- |
 | Ollama | Reuse the existing install on the Mac | It is current, and `qwen2.5-coder:7b` in it is what the backend already uses. Nothing in it is unused |
 | Vision model | `qwen2.5vl:7b` through that Ollama (6 GB on disk) | Free per call, keeps pictures on the Mac |
-| Planner | Whichever model scores better on the planning test; the other is the fallback; the rule-based parser is last | One model for both jobs avoids swapping two 7B models in 16 GB |
+| Planner | `qwen2.5-coder:7b`, then the rule-based parser. The plan was to use one model for both jobs if it planned as well | It did not: 14 of 18 plans right against 18 of 18, and it searched 15 m south instead of north |
+| Ranking | By the likelihood of yes, not by the plain answer | The model is cautious about simple shapes, but wrong descriptions score near zero |
 | Confidence | From the probability the model gives to the word "yes" against "no" | A number the model writes about itself means little |
 | What the drone detects | A new `any` detector: whatever stands out from the ground's colour | White is not in the colour table, and a colour filter for the target would hide the wrong answers from the vision model |
 | What the model sees | A clean crop around the candidate, with no box drawn on it | Several things can be in one frame; the question is about one of them |

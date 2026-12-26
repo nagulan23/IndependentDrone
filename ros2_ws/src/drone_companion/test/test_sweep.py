@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from drone_companion.sweep_plan import Candidates, footprint, lawnmower, path_length
-from drone_companion.target_detection import detect_colour, known_colours
+from drone_companion.target_detection import crop_around, detect_colour, detect_standout, known_colours
 
 
 def test_footprint_grows_with_height():
@@ -92,3 +92,44 @@ def test_oblique_lane_is_wider_than_looking_down_and_capped():
     # a high drone does not make the lane grow without limit
     assert oblique_lane(40, half, 35) == oblique_lane(60, half, 35)
     assert abs(oblique_lane(40, half, 35) - 2 * 10 * math.tan(half)) < 1e-9
+
+
+def lawn_picture(box=None, bgr=(240, 240, 240)):
+    img = np.full((480, 640, 3), (45, 110, 60), np.uint8)
+    if box:
+        x, y, w, h = box
+        cv2.rectangle(img, (x, y), (x + w, y + h), bgr, -1)
+    return img
+
+
+@pytest.mark.parametrize('bgr', [(240, 240, 240), (20, 20, 220), (180, 60, 30), (128, 128, 128)])
+def test_standout_finds_things_of_any_colour_on_grass(bgr):
+    found = detect_standout(lawn_picture((200, 150, 60, 30), bgr))
+    assert len(found) == 1 and found[0]['center'] == pytest.approx((230, 165), abs=2)
+
+
+def test_standout_ignores_plain_ground_and_shadows():
+    assert detect_standout(lawn_picture()) == []
+    assert detect_standout(lawn_picture((200, 150, 60, 30), (22, 55, 30))) == []
+
+
+def test_standout_skips_things_cut_off_by_the_edge_or_outside_the_usable_part():
+    assert detect_standout(lawn_picture((0, 150, 60, 30))) == []
+    usable = np.zeros((480, 640), bool)
+    usable[200:] = True
+    assert detect_standout(lawn_picture((200, 185, 60, 40)), usable) == []
+    assert detect_standout(lawn_picture((200, 50, 60, 40)), usable) == []
+    assert len(detect_standout(lawn_picture((200, 300, 60, 40)), usable)) == 1
+
+
+def test_crop_is_square_clean_and_inside_the_picture():
+    for box in ((200, 150, 60, 30), (0, 0, 5, 5), (600, 440, 39, 39), (5, 5, 630, 470)):
+        assert crop_around(lawn_picture(box), box).shape == (448, 448, 3)
+
+
+def test_a_picture_is_only_made_when_it_is_kept():
+    made = []
+    c = Candidates()
+    for quality in (5, 3, 9):
+        c.add(1.0, 1.0, quality, lambda q=quality: made.append(q) or q)
+    assert made == [5, 9] and c.confirmed()[0]['frame'] == 9
