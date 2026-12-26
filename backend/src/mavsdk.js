@@ -47,6 +47,8 @@ export class DroneController {
     this.lastHeartbeatAt = 0;
     this.homeAmslMeters = null;
     this.amslMeters = null;
+    this.climbTargetMeters = null;
+    this.hasGimbalControl = false;
     this.telemetryData = {
       latitude: 0,
       longitude: 0,
@@ -173,9 +175,16 @@ export class DroneController {
     if (!this.isConnected || this.amslMeters === null) throw new Error('Vehicle not connected');
   }
 
-  async arm() {
+  /** PX4 rejects arming "temporarily" for a few seconds after we connect, so retry for a while. */
+  async arm({ retryMs = 20000, pollMs = 1000 } = {}) {
     this._requireVehicle();
-    const result = await this._command(common.MavCmd.COMPONENT_ARM_DISARM, { param1: 1 });
+    const retryUntil = Date.now() + retryMs;
+    let result;
+    for (;;) {
+      result = await this._command(common.MavCmd.COMPONENT_ARM_DISARM, { param1: 1 });
+      if (result !== 'TEMPORARILY_REJECTED' || Date.now() > retryUntil) break;
+      await sleep(pollMs);
+    }
     if (result !== 'ACCEPTED') throw new Error(`Arming refused: ${result}`);
     const end = Date.now() + 5000;
     while (!this.telemetryData.isArmed && Date.now() < end) await sleep(100);
@@ -190,19 +199,72 @@ export class DroneController {
     const target = this.homeAmslMeters + altitudeMeters;
     const result = await this._command(common.MavCmd.NAV_TAKEOFF, { param7: target });
     if (result !== 'ACCEPTED') throw new Error(`Takeoff refused: ${result}`);
+    this.climbTargetMeters = altitudeMeters;
     return { status: 'TAKEOFF_INITIATED', altitude: altitudeMeters };
+  }
+
+  /** Wait for the last takeoff to get within 0.5 m of its altitude. Returns at once if none is under way. */
+  async waitForClimb(timeoutMs = 60000) {
+    const end = Date.now() + timeoutMs;
+    while (this.climbTargetMeters !== null) {
+      if (this.telemetryData.relativeAltitudeMeters >= this.climbTargetMeters - 0.5) {
+        this.climbTargetMeters = null;
+      } else if (Date.now() > end) {
+        throw new Error(`Did not reach ${this.climbTargetMeters} m in ${timeoutMs / 1000} s`);
+      } else {
+        await sleep(200);
+      }
+    }
   }
 
   async land() {
     this._requireVehicle();
+    this.climbTargetMeters = null;
     console.log('[MAVLink] Landing...');
     const result = await this._command(common.MavCmd.NAV_LAND);
     if (result !== 'ACCEPTED') throw new Error(`Landing refused: ${result}`);
     return { status: 'LANDING_INITIATED' };
   }
 
+  /** Land where PX4 is told the landing target is. The companion streams that position to PX4. */
+  async precisionLand() {
+    this._requireVehicle();
+    if (!this.telemetryData.isArmed) throw new Error('Vehicle is not flying; take off first');
+    this.climbTargetMeters = null;
+    console.log('[MAVLink] Precision landing...');
+    const result = await this._command(common.MavCmd.DO_SET_MODE, {
+      param1: 1, param2: 4, param3: 9, // custom mode: AUTO, PRECLAND
+    });
+    if (result !== 'ACCEPTED') throw new Error(`Precision landing refused: ${result}`);
+    return { status: 'PAD_LANDING_INITIATED' };
+  }
+
+  /**
+   * Point the camera gimbal. Pitch is negative below the horizon (-90 looks straight
+   * down); yaw is degrees relative to the drone's nose. Rates in deg/s (NaN: PX4's default).
+   */
+  async pointGimbal(pitchDeg, yawDeg, { pitchRate = NaN, yawRate = NaN } = {}) {
+    this._requireVehicle();
+    if (!this.hasGimbalControl) {
+      // PX4 ignores gimbal commands until a sender is made the primary controller.
+      const taken = await this._command(common.MavCmd.DO_GIMBAL_MANAGER_CONFIGURE, {
+        param1: MavLinkProtocol.SYS_ID, param2: MavLinkProtocol.COMP_ID,
+        param3: -1, param4: -1, param7: 0, // leave the secondary controller as it is
+      });
+      if (taken !== 'ACCEPTED') throw new Error(`Could not take gimbal control: ${taken}`);
+      this.hasGimbalControl = true;
+    }
+    const result = await this._command(common.MavCmd.DO_GIMBAL_MANAGER_PITCHYAW, {
+      param1: pitchDeg, param2: yawDeg, param3: pitchRate, param4: yawRate,
+      param5: 0, param7: 0, // no lock flags: follow the drone; device 0: the only gimbal
+    });
+    if (result !== 'ACCEPTED') throw new Error(`Gimbal command refused: ${result}`);
+    return { status: 'GIMBAL_POINTING', pitchDegrees: pitchDeg, yawDegrees: yawDeg };
+  }
+
   async returnToLaunch() {
     this._requireVehicle();
+    this.climbTargetMeters = null;
     const result = await this._command(common.MavCmd.NAV_RETURN_TO_LAUNCH);
     if (result !== 'ACCEPTED') throw new Error(`Return to launch refused: ${result}`);
     return { status: 'RTL_INITIATED' };
@@ -212,6 +274,7 @@ export class DroneController {
   async flyToLocation(latitude, longitude, altitude = 5.0) {
     this._requireVehicle();
     if (!this.telemetryData.isArmed) throw new Error('Vehicle is not flying; take off first');
+    this.climbTargetMeters = null;
     console.log(`[MAVLink] Flying to ${latitude}, ${longitude} at ${altitude}m...`);
     const cmd = new common.CommandInt();
     cmd.targetSystem = this.targetSystem;
@@ -224,9 +287,11 @@ export class DroneController {
     cmd._param2 = 1; // switch to hold mode so the reposition is accepted
     cmd._param3 = 0;
     cmd._param4 = NaN; // keep current heading
-    cmd.x = Math.round(latitude * 1e7);
-    cmd.y = Math.round(longitude * 1e7);
-    cmd.z = this.homeAmslMeters + altitude;
+    // node-mavlink 2.3 names a COMMAND_INT's x, y and z "_param5" to "_param7"; plain x, y and z
+    // are silently dropped, which sent the drone to latitude 0, longitude 0.
+    cmd._param5 = Math.round(latitude * 1e7);
+    cmd._param6 = Math.round(longitude * 1e7);
+    cmd._param7 = this.homeAmslMeters + altitude;
     await this._send(cmd);
     return { status: 'FLY_TO_INITIATED', latitude, longitude, altitude };
   }

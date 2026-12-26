@@ -2,7 +2,9 @@
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PX4_DIR="${HOME}/PX4-Autopilot"
 MSGS_WS="${HOME}/px4_msgs_ws"
+GZ_BRIDGE_WS="${HOME}/ros_gz_ws"
 SESSIONS=(xrce_agent px4 odometry)
+CAMERA_SESSIONS=(gz_sim camera_bridge tree_measurement landing_pad car_tracker car_mover sim_lidar obstacle_guard search)  # only with CAMERA=1 (Phase 4)
 export PATH="${HOME}/.local/bin:${PATH}"
 export LD_LIBRARY_PATH="${HOME}/.local/lib:${LD_LIBRARY_PATH:-}"
 
@@ -12,4 +14,10 @@ source_ros() {
     [ -f "$f" ] || { echo "[phase1] Missing $f" >&2; return 1; }
     source "$f"
   done
+}
+
+# Sets XAUTH for the VM desktop session, which Gazebo needs for its window and cameras.
+find_desktop() {
+  XAUTH=$(ls /run/user/"$(id -u)"/.mutter-Xwaylandauth.* 2>/dev/null | head -1)
+  [ -n "$XAUTH" ] || { echo "No desktop session; log in on the VM desktop first" >&2; return 1; }
 }
