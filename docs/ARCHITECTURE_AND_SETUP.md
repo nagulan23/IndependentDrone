@@ -46,7 +46,7 @@ Plans are data, not code: a sequence of steps, later with handlers for events (f
 ### Design decisions
 | Topic | Decision | Why |
 | :-- | :-- | :-- |
-| Models | Ollama on the Mac: `qwen2.5-coder:7b` plans, `qwen2.5vl:7b` looks at pictures | Free per call and the pictures stay on the Mac. The vision model planned 14 of 18 test sentences right against 18 of 18 for the coder, so it does not plan |
+| Models | Ollama on the Mac: `qwen2.5-coder:7b` plans, `qwen3-vl:8b-instruct` looks at pictures | Free per call and the pictures stay on the Mac. The vision model planned 14 of 18 test sentences right against 18 of 18 for the coder, so it does not plan |
 | Fallback | The rule-based parser runs only when no model can be reached; a plan the models make but cannot make safe (unknown step, missing number) is refused whole | Flying half a plan is worse than not flying |
 | Ranking | By the likelihood the vision model gives to yes, in three bands (`likely`, `possible`, `unlikely`) | The model is cautious about simple shapes, but a wrong description scores near zero. A number the model writes about itself means little |
 | What the drone detects | `any`: whatever stands out from the ground's colour, when the target has no colour the drone knows | A colour filter would hide the wrong answers from the vision model |
@@ -266,7 +266,7 @@ The Companion Computer inside the VM listens to PX4 uORB topics via Micro-XRCE-D
 1. **Ensure Ollama is running on your Mac Host, with the planning and the vision model:**
    ```bash
    ollama pull qwen2.5-coder:7b
-   ollama pull qwen2.5vl:7b
+   ollama pull qwen3-vl:8b-instruct
    ```
 
 2. **Start the Cloud Orchestration Backend on your Mac Host:**

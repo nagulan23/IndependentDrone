@@ -27,7 +27,7 @@ Machines: the Mac runs the backend and frontend; `drone-vm` (Ubuntu 22.04, `ssh 
    - Gimbal camera finds a red car, hovers over it and follows it (Phase 4): `scripts/phase4_gimbal_check.sh`
    - The drone stops itself short of a wall (obstacle guard): `scripts/phase4_obstacle_check.sh`
    - The drone sweeps an area for a colour and hovers over the candidate you confirm: `scripts/phase4_search_check.sh`
-   - The vision and language models on the Mac (Phase 5, nothing flies): `scripts/phase5_vision_check.sh`, after `ollama pull qwen2.5-coder:7b` and `ollama pull qwen2.5vl:7b`
+   - The vision and language models on the Mac (Phase 5, nothing flies): `scripts/phase5_vision_check.sh`, after `ollama pull qwen2.5-coder:7b` and `ollama pull qwen3-vl:8b-instruct`
    - One typed command finds the white van and ranks it ahead of a red car (Phase 5): `scripts/phase5_search_check.sh`
    - The dashboard in a real browser, from a typed command to the landing (Phase 6): `scripts/phase6_check.sh`
 4. To use the dashboard, start the simulation with `CAMERA=1`, link it with `simulation/phase3_link.sh`, then run `npm run dev` in `backend/` and in `frontend/` and open http://localhost:3000. First time: Step 9 in `docs/ARCHITECTURE_AND_SETUP.md`.

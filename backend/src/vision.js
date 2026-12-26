@@ -1,7 +1,7 @@
 // Ask the vision model on the Mac a yes/no question about one picture.
 import { chat } from './ollama.js';
 
-export const visionModel = () => process.env.VISION_MODEL || 'qwen2.5vl:7b';
+export const visionModel = () => process.env.VISION_MODEL || 'qwen3-vl:8b-instruct';
 
 /** Width and height from a JPEG or PNG header, or null when it is neither. */
 export function imageSize(bytes) {
@@ -66,11 +66,14 @@ export function modelSize({ width, height }) {
   return { width: w, height: h };
 }
 
-/** The model answers in pixels of the resized picture; scale back. Empty or nonsense is no box. */
-export function readBox(text, { width, height }) {
+/**
+ * Qwen2.5-VL answers in pixels of the resized picture and Qwen3-VL on a 0 to 1000 grid over the
+ * whole picture; scale back either way. Empty or nonsense is no box.
+ */
+export function readBox(text, { width, height }, grid = false) {
   let corners;
   try {
-    const seen = modelSize({ width, height });
+    const seen = grid ? { width: 1000, height: 1000 } : modelSize({ width, height });
     corners = JSON.parse(text).bbox_2d.map((v, i) => Number(v) * (i % 2 ? height / seen.height : width / seen.width));
   } catch {
     return null;
@@ -104,7 +107,7 @@ export async function askVision({ image, question, wantBox = true }) {
       model, images, format: BOX_FORMAT, maxTokens: 60,
       prompt: `The answer to "${question.trim()}" is yes. Locate the object that shows it and give its bounding box as JSON: {"bbox_2d": [x1, y1, x2, y2]}`,
     });
-    box = readBox(found.text, size);
+    box = readBox(found.text, size, /qwen3-vl/i.test(model));
   }
   return { ...verdict, box, model };
 }
