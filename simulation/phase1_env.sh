@@ -3,8 +3,9 @@ REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PX4_DIR="${HOME}/PX4-Autopilot"
 MSGS_WS="${HOME}/px4_msgs_ws"
 GZ_BRIDGE_WS="${HOME}/ros_gz_ws"
+VIDEO_LIBS="${HOME}/drone_video_libs"  # aiortc, for the video node only (phase6_build.sh)
 SESSIONS=(xrce_agent px4 odometry)
-CAMERA_SESSIONS=(gz_sim camera_bridge tree_measurement landing_pad car_tracker car_mover sim_lidar obstacle_guard search)  # only with CAMERA=1 (Phase 4)
+CAMERA_SESSIONS=(gz_sim camera_bridge tree_measurement landing_pad car_tracker car_mover sim_lidar obstacle_guard search video)  # only with CAMERA=1 (Phase 4)
 export PATH="${HOME}/.local/bin:${PATH}"
 export LD_LIBRARY_PATH="${HOME}/.local/lib:${LD_LIBRARY_PATH:-}"
 

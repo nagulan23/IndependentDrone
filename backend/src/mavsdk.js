@@ -56,6 +56,8 @@ export class DroneController {
       batteryRemainingPercent: null,
       flightMode: 'UNKNOWN',
       isArmed: false,
+      groundSpeedMetersPerSecond: 0,
+      headingDegrees: null,
     };
   }
 
@@ -110,6 +112,8 @@ export class DroneController {
       this.telemetryData.latitude = d.lat / 1e7;
       this.telemetryData.longitude = d.lon / 1e7;
       this.telemetryData.relativeAltitudeMeters = d.relativeAlt / 1e3;
+      this.telemetryData.groundSpeedMetersPerSecond = Math.hypot(d.vx, d.vy) / 100;
+      this.telemetryData.headingDegrees = d.hdg === 65535 ? null : d.hdg / 100;
       this.amslMeters = d.alt / 1e3;
       this.homeAmslMeters = this.amslMeters - d.relativeAlt / 1e3;
     } else if (msgid === minimal.Heartbeat.MSG_ID && sysid === this.targetSystem) {
@@ -224,6 +228,17 @@ export class DroneController {
     const result = await this._command(common.MavCmd.NAV_LAND);
     if (result !== 'ACCEPTED') throw new Error(`Landing refused: ${result}`);
     return { status: 'LANDING_INITIATED' };
+  }
+
+  /** Stop where we are and keep the height (PX4's Hold mode). */
+  async hold() {
+    this._requireVehicle();
+    this.climbTargetMeters = null;
+    const result = await this._command(common.MavCmd.DO_SET_MODE, {
+      param1: 1, param2: 4, param3: 3, // custom mode: AUTO, LOITER
+    });
+    if (result !== 'ACCEPTED') throw new Error(`Hold refused: ${result}`);
+    return { status: 'HOLDING' };
   }
 
   /** Land where PX4 is told the landing target is. The companion streams that position to PX4. */

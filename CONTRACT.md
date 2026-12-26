@@ -7,8 +7,8 @@ VM: `192.168.64.3` (`ssh drone-vm`). Mac on the UTM network: `192.168.64.1`.
 
 | Service | Host | Port | Status |
 | :-- | :-- | :-- | :-- |
-| React frontend | Mac | TCP 3000 | expected |
-| Backend HTTP + WebSocket | Mac | TCP 4000 | code |
+| React dashboard (forwards `/api` and `/ws` to the backend) | Mac | TCP 3000 | verified |
+| Backend HTTP + WebSocket | Mac | TCP 4000 | verified |
 | Ollama (language and vision models) | Mac | TCP 11434 | verified |
 | MicroXRCEAgent | VM only | UDP 8888 | verified |
 | MAVLink ground-station link | VM (src 14591) -> Mac | UDP 14550 | verified |
@@ -17,6 +17,8 @@ VM: `192.168.64.3` (`ssh drone-vm`). Mac on the UTM network: `192.168.64.1`.
 | Red car results | VM | TCP 8092 (HTTP) | verified |
 | Obstacle guard state | VM | TCP 8093 (HTTP) | verified |
 | Area search | VM | TCP 8094 (HTTP) | verified |
+| Live video: set-up | VM | TCP 8095 (HTTP) | verified |
+| Live video: pictures (WebRTC) | VM -> browser | UDP, port chosen per viewer | verified |
 | Landing target, companion -> PX4 | VM only | UDP 14580 (MAVLink 2) | verified |
 
 ## ROS 2 topics (VM)
@@ -82,7 +84,7 @@ The simulation's Gazebo lidar needs the Ogre 2 renderer, which crashes on the VM
 
 ## Area search (Phase 4)
 The ground gives a colour and a rectangle; the drone flies the sweep itself and reports candidates. The `search` node needs a flying drone, and a gimbal pointing straight down (the backend does that first). Colours: red, orange, yellow, green, blue (a table in `target_detection.py`; adding one is one row), or `any`: whatever stands out from the ground's own colour (see Phase 5). The sweep is a lawn-mower pattern with 30 % overlap between lanes, lane width from the camera's field of view and the height. Each sighting is placed on the ground with the gimbal's measured attitude and merged with others within 1.5 m; a candidate needs at least 2 sightings and keeps its best frame, with a box drawn on it. A stop by the obstacle guard ends the search as `blocked`; the candidates found so far are kept.
-`POST http://192.168.64.3:8094/search/start` `{"colour":"red","area":{"north_min":15,"north_max":35,"east_min":-5,"east_max":25},"altitude":6,"look":"down","pitch_deg":35}` (metres north and east of home; optional `overlap`, `speed`), `POST /search/stop`, `GET /search` (`state` is `idle`, `searching`, `finished`, `blocked`, `failed` or `stopped`, with `reason`, `waypoint` and `waypoints`), `GET /candidates`, `GET /candidates/<id>.jpg` (whole frame, candidate marked), `GET /candidates/<id>/crop.jpg` (448x448, the candidate cut out and enlarged, nothing drawn on it).
+`POST http://192.168.64.3:8094/search/start` `{"colour":"red","area":{"north_min":15,"north_max":35,"east_min":-5,"east_max":25},"altitude":6,"look":"down","pitch_deg":35}` (metres north and east of home; optional `overlap`, `speed`), `POST /search/stop` (hovers where it is; with `{"hold":false}` it only ends the sweep, for a caller about to command the drone itself), `GET /search` (`state` is `idle`, `searching`, `finished`, `blocked`, `failed` or `stopped`, with `reason`, `waypoint` and `waypoints`), `GET /candidates`, `GET /candidates/<id>.jpg` (whole frame, candidate marked), `GET /candidates/<id>/crop.jpg` (448x448, the candidate cut out and enlarged, nothing drawn on it).
 `{"candidates":[{"id":2,"north_meters":27.14,"east_meters":12.0,"latitude":47.39821,"longitude":8.54633,"sightings":19,"frame":"/candidates/2.jpg","crop":"/candidates/2/crop.jpg"}]}`
 `look` says how the camera is pointed (the backend moves the gimbal, the node only reads where it points): `down` (default; small things on open ground, exact positions), `forward` (tilted `pitch_deg` below the horizon, 15 to 60; sees the sides of upright things, wider lanes) or `wiper` (forward, swinging 35 degrees left and right every 4 s at 25 deg/s). Tilted views aim at 0.5 m above the ground (`object_height` overrides), ignore sightings farther than 18 m, and merge sightings within 2.5 m, so their positions are rougher (within about 0.3 m in the garden check, but expect more in the field). Lanes use the width seen at the middle of the picture, at most 10 m ahead. The wide camera (114 degrees) also sees upright things from the side when looking down, so `down` is not blind to them; tilting mainly covers more ground per lane and works at a distance.
 The node listens to the camera only while searching: an idle listener slowed the car tracker. `simulation/phase4_garden.sh [east north]` places a red RC car (default 12 east, 27 north), a red flower pot and a blue toy car; `--truth` and `--remove`.
@@ -94,7 +96,7 @@ Both models run in Ollama on the Mac. `OLLAMA_HOST`, `VISION_MODEL`, `OLLAMA_MOD
 `{"answer":"yes","confidence":0.74,"likelihood":0.74,"box":{"x":287,"y":231,"width":128,"height":106},"model":"qwen2.5vl:7b"}`
 `answer` is `yes`, `no` or `unsure`. `confidence` is the probability the model gave to its answer against the opposite one, not a measured accuracy; `likelihood` is the probability of yes. The model is cautious, so compare likelihoods between pictures rather than trust the plain no: a right description can score 0.2 where a wrong one scores 0.00. `box` is in the photo's pixels, asked for only after a yes, and null when there is none. HTTP 400: not a photo, or no question. HTTP 502: Ollama or the model failed.
 
-**Planning.** `qwen2.5-coder:7b` plans (18 of 18 on `eval_planner.js`; the vision model got 14 of 18 and mistook north for south, so it does not plan). `OLLAMA_FALLBACK_MODEL` is empty by default. The rule-based parser is used only when no model can be reached. A plan with an unknown step or a missing number is refused whole (HTTP 500, "Could not make a safe plan"), never flown in part.
+**Planning.** `qwen2.5-coder:7b` plans (19 of 20 on `eval_planner.js`, the miss being an area given with south and north in one sentence; on the first 18 sentences the vision model got 14 and mistook north for south, so it does not plan). `OLLAMA_FALLBACK_MODEL` is empty by default. The rule-based parser is used only when no model can be reached. A plan with an unknown step or a missing number is refused whole (HTTP 500, "Could not make a safe plan"), never flown in part.
 
 **Ranked search.** A search takes a `target` in words, a `colour`, or both. With a target the drone looks for `any`, or for the colour if it is one the drone knows; then the vision model is asked about each candidate's crop, and the candidates come back likeliest first, each with `"vision":{"verdict":"possible","answer":"no","confidence":0.5752,"likelihood":0.4248}`. `verdict` is `likely` (0.5 or more), `possible` (0.05 to 0.5, or not judged) or `unlikely`; use it rather than `answer`. The limits come from simulator pictures only. A candidate the model could not judge is `unsure`, with an `error`, and stays in the list. The drone does not go to any candidate until one is confirmed.
 
@@ -104,37 +106,62 @@ Each keeps the picture that shows it from about 45 degrees, because the model do
 
 `simulation/phase5_objects.sh` places a lawn, a white van (4 east, 21 north), a person (11, 32), a house with a closed and an open door (8, 50) and moves the red car to 17, 24; `--truth`, `--remove`.
 
+## Dashboard, missions and live video (Phase 6)
+**One mission at a time.** Everything that flies the drone runs as a mission: a typed command with its steps, or one endpoint call. While one runs, another is refused with HTTP 409. `land`, `rtl` and `stop` are never refused: they end the mission (its own request then answers 409 with the reason), end a sweep the drone is flying, and repeat their command after that, because the sweep's next waypoint could have overridden it. An ended mission cannot send the drone anything more. `stop` puts PX4 in Hold.
+
+**Mission updates.** The WebSocket sends `MISSION_UPDATE` on connecting and on every change; `GET /api/drone/mission` returns the same `data`:
+```json
+{
+  "type": "MISSION_UPDATE",
+  "data": {
+    "mission": {"id": 3, "prompt": "Take off to 8 meters, then find the white van...", "state": "running", "error": null,
+      "startedAt": 0, "endedAt": null,
+      "steps": [{"tool": "searchArea", "args": {}, "state": "running", "result": null,
+        "progress": {"phase": "sweeping", "waypoint": 2, "waypoints": 6, "seen": 1}}]},
+    "search": {"missionId": 3, "startedAt": 0, "target": "white van", "state": "sweeping", "candidates": []}
+  },
+  "timestamp": 0
+}
+```
+Mission `state`: `planning`, `running`, `done`, `failed` or `stopped`. Step `state`: `waiting`, `running`, `done`, `failed` or `stopped`; `result` is what the endpoint for that step returns. `progress.phase` of a search is `preparing`, `sweeping` or `judging` (then with `judged`, `total` and `candidates`, which gain their `vision` one by one). `search` is the last search and stays while other missions follow; its `state` is a phase, then the search's `status`, or `failed` or `stopped`. Both are null until there is one, and are lost when the backend restarts.
+
+**Live video.** The browser sends its WebRTC offer to `POST /api/video/offer` `{"type":"offer","sdp":"...","camera":"gimbal"}` (`gimbal` or `down`; default `gimbal`) and gets `{"type":"answer","sdp":"..."}`. The backend only passes this on to `POST http://192.168.64.3:8095/video/offer`; the video then goes straight from the VM to the browser, so the browser must be able to reach the VM. The browser's own addresses in the offer are ignored: it calls the drone, not the other way round. No outside server is used. At most 2 viewers, each with its own encoder; one more gets an error. A camera is listened to only while somebody watches it. `GET /video` lists the viewers. The pictures are the raw camera pictures, 640x480 at up to 10 a second. The node needs `simulation/phase6_build.sh` once; without it everything else still runs.
+
 ## MAVLink link
 PX4 sends from `drone-vm` UDP 14591 to the Mac, started by `simulation/phase3_link.sh` (default Mac address `192.168.64.1`). The backend replies to the address PX4 sends from, and sends a ground-station heartbeat (system 255) once a second, which satisfies PX4's "connection to the GCS" arming check. The backend takes off by arming, then `MAV_CMD_NAV_TAKEOFF`; lands with `NAV_LAND`; flies with `DO_REPOSITION`.
 
 ## Simulation setting
 `phase2_check.sh` sets `NAV_DLL_ACT` to 0, because it runs with no ground station. This is saved in the VM's PX4 parameters, so it persists; Phase 3 ran with it restored to the default 2. Real hardware must not use 0.
 
-## Telemetry (WebSocket, every 500 ms; status: code)
+## Telemetry (WebSocket, every 500 ms; status: verified)
 ```json
 {
   "type": "TELEMETRY_UPDATE",
   "data": {
     "latitude": 0, "longitude": 0, "relativeAltitudeMeters": 0,
-    "batteryRemainingPercent": 100, "flightMode": "HOLD", "isArmed": false
+    "batteryRemainingPercent": 100, "flightMode": "HOLD", "isArmed": false,
+    "groundSpeedMetersPerSecond": 0, "headingDegrees": 91.2, "connected": true
   },
   "timestamp": 0
 }
 ```
-On connect the server sends `{"type":"CONNECTED","message":"..."}`. `GET /api/drone/telemetry` returns `data` plus `"connected": true|false`.
+On connect the server sends `{"type":"CONNECTED","message":"..."}`. `GET /api/drone/telemetry` returns `data`. While `connected` is false the other values are old. `headingDegrees` is null when unknown.
 `flightMode` is PX4's mode name (HOLD, TAKEOFF, LAND, RTL, ...). `batteryRemainingPercent` is null until PX4 reports it.
 
-## Commands (HTTP, JSON; status: code)
+## Commands (HTTP, JSON; status: verified except `fly-to` with a yaw)
 | Endpoint | Body |
 | :-- | :-- |
 | `GET /api/health` | none |
 | `POST /api/drone/connect` | none |
 | `POST /api/drone/takeoff` | `{"altitude": 5}` |
 | `POST /api/drone/land` | none |
+| `POST /api/drone/stop` | none |
 | `POST /api/drone/fly-to` | `{"latitude": 0, "longitude": 0, "altitude": 5, "yaw": 0}` |
 | `POST /api/drone/rtl` | none |
 | `POST /api/drone/land-on-pad` | none |
 | `GET /api/drone/safety` | none |
+| `GET /api/drone/mission` | none |
+| `POST /api/video/offer` | `{"type": "offer", "sdp": "...", "camera": "gimbal"}` |
 | `POST /api/vision/ask` | `{"image": "<base64>", "question": "Is there an open door?", "box": true}` |
 | `POST /api/drone/search` | `{"target": "white van", "colour": "red", "area": {"north_min": 15, "north_max": 35, "east_min": -5, "east_max": 25}, "altitude": 6, "look": "down", "pitch_deg": 35}` (`target` or `colour` needed; `altitude`, `look`, `pitch_deg` optional) |
 | `GET /api/drone/search/candidates` | none |
