@@ -1,0 +1,24 @@
+# The Mac's Python environment: `uv sync` builds .venv from uv.lock.
+[project]
+name = "independent-drone"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["drone-contracts", "drone-gateway"]
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-asyncio>=0.24"]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["contracts", "backend"]
+
+[tool.uv.sources]
+drone-contracts = { workspace = true }
+drone-gateway = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["contracts/tests", "backend/tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

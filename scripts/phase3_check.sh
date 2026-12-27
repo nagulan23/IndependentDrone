@@ -4,6 +4,7 @@
 # running, and stops it afterwards only if this script started it.
 set -u
 cd "$(dirname "$0")/.."
+uv sync --frozen --quiet || { echo "FAIL: uv sync (the Python environment)"; exit 1; }
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=5 drone-vm)
 MAC_IP="${MAC_IP:-192.168.64.1}"
 T() { perl -e 'alarm shift; exec @ARGV' "$@"; }
@@ -18,7 +19,7 @@ cleanup() { [ "$STARTED" = 1 ] && "${SSH[@]}" 'cd ~/IndependentDrone && timeout 
 trap cleanup EXIT
 "${SSH[@]}" "~/IndependentDrone/simulation/phase3_link.sh $MAC_IP" || { echo "[phase3] FAIL: PX4 link"; exit 1; }
 sleep 3
-cd backend && T 110 node src/test_drone.js
+cd backend && T 110 ../.venv/bin/python -m checks.drone
 RC=$?
 [ $RC = 0 ] && echo "[phase3] PASS" || { echo "[phase3] FAIL (rc=$RC)"; tail -n 15 /tmp/backend.log; }
 exit $RC

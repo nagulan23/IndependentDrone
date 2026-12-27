@@ -18,13 +18,14 @@ from cv_bridge import CvBridge
 import rclpy
 from px4_msgs.msg import VehicleCommand, VehicleGlobalPosition
 from rclpy.node import Node
-from rclpy.qos import QoSProfile, qos_profile_sensor_data
+from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import CameraInfo, Image
 from std_msgs.msg import String
 
 from drone_companion.altitude import VehiclePose
 from drone_companion.car_detection import ground_offset, ray_to, yaw_of
 from drone_companion.height_estimation import quaternion_to_matrix
+from drone_companion.pictures import PICTURES
 from drone_companion.sweep_plan import Candidates, footprint, lawnmower, oblique_lane
 from drone_companion.target_detection import crop_around, detect_colour, detect_standout, known_colours
 
@@ -39,9 +40,6 @@ OBLIQUE_MIN_LOOK_DOWN = 0.14    # at least about 8 degrees below the horizon
 OBLIQUE_MAX_RANGE_M = 18.0      # farther than this a position is only a rough guess
 ANY_MERGE_M = 3.0      # 'any' also finds big things such as vans, whose middle is less exact
 AREA_MARGIN_M = 2.0    # 'any' would otherwise report everything around the area too
-# Reliable, not best effort: best effort lost 7 of 10 pictures on the VM (each is about 1 MB, and
-# one lost packet loses it), so a sweep with the live video on could pass a van unseen.
-PICTURES = QoSProfile(depth=1)
 LOOKS = ('down', 'forward', 'wiper')
 
 
@@ -92,6 +90,7 @@ class SearchNode(Node):
         self.max_range = None
         self.object_height = OBJECT_HEIGHT_M
         self.bounds = None
+        self.pictures_seen = 0
 
     def on_guard(self, msg):
         try:
@@ -221,6 +220,7 @@ class SearchNode(Node):
 
     # --- looking ---------------------------------------------------------------------------
     def on_image(self, msg):
+        self.pictures_seen += 1
         if self.state != 'searching' or self.intrinsics is None:
             return
         camera_q, height, here = self.pose.camera_q(), self.pose.height(), self.here()
@@ -290,7 +290,8 @@ class SearchNode(Node):
                     'waypoints': len(self.waypoints),
                     'drone_north_meters': None if here is None else round(here[0], 2),
                     'drone_east_meters': None if here is None else round(here[1], 2),
-                    'candidates': len(self.candidates.confirmed())}
+                    'candidates': len(self.candidates.confirmed()),
+                    'pictures': self.pictures_seen}
 
     def candidate_list(self):
         with self.lock:

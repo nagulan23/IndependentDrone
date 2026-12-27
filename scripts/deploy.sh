@@ -12,6 +12,6 @@ esac
 rsync -rlptzci ${MODE[@]+"${MODE[@]}"} --timeout=30 \
   -e "ssh -o BatchMode=yes -o ConnectTimeout=10" \
   --exclude .git --exclude .DS_Store --exclude node_modules --exclude __pycache__ \
-  --exclude /backend --exclude /frontend --exclude /package-lock.json \
+  --exclude /backend --exclude /frontend --exclude .venv --exclude .pytest_cache --exclude /package-lock.json --exclude /pyproject.toml --exclude /uv.lock --exclude /.python-version \
   --exclude '.env*' --exclude /ros2_ws/build --exclude /ros2_ws/install --exclude /ros2_ws/log \
   ./ "${DEPLOY_TARGET:-drone-vm:IndependentDrone/}"

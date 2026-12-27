@@ -4,7 +4,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
-import { api, PORT, runCheck, sleep, waitFor } from '../backend/src/check_harness.js';
+import { api, PORT, runCheck, sleep, waitFor } from './check_harness.js';
 
 const PAGE_PORT = process.env.CHECK_PAGE_PORT || '3100';
 const FIND_VAN = 'Take off to 8 meters, then find the white van. Search the area from 15 to 35 m north and from 5 m west to 25 m east at 8 meters.';

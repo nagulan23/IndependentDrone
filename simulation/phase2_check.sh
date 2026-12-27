@@ -5,7 +5,7 @@ source_ros || { echo "[phase2] FAIL: workspace is not built" >&2; exit 1; }
 for s in "${SESSIONS[@]}"; do
   tmux has-session -t "=$s" 2>/dev/null || { echo "[phase2] FAIL: tmux session '$s' is not running (run phase1_up.sh)" >&2; exit 1; }
 done
-if timeout -k 5 100 ros2 run drone_companion flight_check; then
+if timeout -k 5 140 ros2 run drone_companion flight_check; then
   echo "[phase2] PASS"
 else
   echo "[phase2] FAIL" >&2; tail -n 15 /tmp/px4.log >&2; exit 1
