@@ -42,6 +42,18 @@ async def test_a_final_refusal_is_not_retried():
     assert drone.calls == 1
 
 
+async def test_gimbal_control_is_taken_back_when_the_drone_service_had_it():
+    drone = controller('DENIED', 'ACCEPTED', 'ACCEPTED')  # pitch and yaw, configure, pitch and yaw
+    drone.has_gimbal_control = True
+    assert (await drone.point_gimbal(-30, 0))['status'] == 'GIMBAL_POINTING'
+    assert drone.calls == 3
+
+
+async def test_a_gimbal_that_keeps_refusing_is_reported():
+    with pytest.raises(RuntimeError, match='Gimbal command refused: DENIED'):
+        await controller('ACCEPTED', 'DENIED').point_gimbal(-30, 0)
+
+
 async def test_fly_to_puts_the_target_latitude_longitude_and_altitude_on_the_wire():
     drone = controller('ACCEPTED')
     drone.state.isArmed = True

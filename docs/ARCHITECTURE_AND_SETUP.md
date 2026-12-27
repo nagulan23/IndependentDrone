@@ -24,14 +24,14 @@
 |  +-------------------------------------+   +-----------------------------------+  |
 |  | PX4 SITL Flight Controller          |   | ROS 2 Companion Computer Logic    |  |
 |  | - MAVLink to the Mac (UDP 14550)    |   | - Micro-XRCE-DDS Agent            |  |
-|  | - Gazebo, headless or with a window |<=>| - OpenCV vision, search, guard     |  |
+|  | - Gazebo, headless or with a window |<=>| - OpenCV vision, search, safety    |  |
 |  | - Camera and gimbal drone (x500)   |   | - Gazebo ROS Camera Bridge        |  |
 |  +-------------------------------------+   +-----------------------------------+  |
 +-----------------------------------------------------------------------------------+
 ```
 
 ### How a task runs
-The flow below is what runs today. The agent design in section 5 replaces its plan format (a list of steps becomes a short program with checkpoints) and adds a safety supervisor and a question flow; `docs/progress.md` phases 10 to 17 build it.
+The flow below is what runs today. The agent design in section 5 replaces its plan format (a list of steps becomes a short program with checkpoints) and adds a question flow; its safety supervisor is running; `docs/progress.md` phases 10 to 17 build it.
 
 The user gives a task in plain language. The Mac backend plans it with a language model as a short list of general steps (take off, search an area, hover over the red car, measure a tree, land). The drone runs the steps it can run alone and reports events and a few chosen pictures, not video. The Mac and the operator make the judgement calls. Nothing is specific to one task: "find the white van" and "find the red car" use the same search.
 
@@ -40,7 +40,7 @@ The user gives a task in plain language. The Mac backend plans it with a languag
 | Obstacle avoidance and stopping | Understanding the request, planning, choosing steps |
 | Sweeping an area; holding a position or offset | Deciding which candidate is the right one |
 | A cheap detector with a parameter (colour, marker, or anything that stands out from the ground) | Open-vocabulary recognition ("white van", "open door") on candidate pictures |
-| Safety limits: speed, altitude, geofence, return on link loss (beyond PX4's own failsafes, this project builds only the obstacle stop) | Replanning when something is found, lost or blocked |
+| Safety limits: height, distance, geofence, speed, obstacles, battery, return on link loss (the safety supervisor, section 5.6) | Replanning when something is found, lost or blocked |
 | Sending events and a few good pictures | Showing pictures to the operator |
 
 Plans are data, not code: a sequence of steps, later with handlers for events (found, lost, finished, blocked). No scripts are sent to the drone, and safety limits are never part of a plan. Steps fall into three kinds: perceive (a detector with a target parameter), act on a target (keep it in view, hold an offset, hover over it), and move without a target (go to, sweep, hold, return). The drone sends candidates (a few pictures with positions and counts), the Mac confirms or rejects them, and a person confirms before the drone flies to one.
@@ -344,7 +344,7 @@ Agreed on 2026-12-26. This is the layer that turns a typed sentence into a missi
 | Sandbox | Mac, own process | Runs the program; no files, no network, only skills |
 | Skill runtime | Mac | Turns each skill call into flight, camera, model or chat work; places sightings on the local map; stops the program at an event |
 | Drone service | VM | Fly to a point, aim, take a photo; matches picture, depth and position by time |
-| Safety supervisor | VM, own process, 20 Hz | The only process with a link to the flight controller; checks every movement against the limits |
+| Safety supervisor | VM, own process, 20 Hz | The drone service's only link to the flight controller; watches every movement against the limits, whoever commands it |
 | Flight controller | VM, PX4 | Stabilises and flies; backstop fence, battery and lost-link actions |
 | Simulator | VM, Gazebo | World, physics, gimbal camera, depth camera, lidar; knows the true answer, which only the test scorer reads |
 
@@ -421,13 +421,15 @@ The program runs until it finishes, calls `checkpoint`, or meets an event it did
 **Asking.** The drone hovers and shows the question with one picture and numbered choices. The user answers in words; the model matches them to one choice or asks one follow-up. With no answer after 2 minutes, or if the battery runs low, the drone goes on, reports every candidate and says it could not tell. The model asks only when the answer changes what it does next and looking again could not settle it.
 
 ### 5.6 Safety supervisor
-Limits live in a file that neither the model nor its program can read or change. The supervisor trims or refuses movements and reports `LimitReached` or `Blocked`.
+Limits live in a file on the VM that neither the model nor its program can read or change. The supervisor trims or refuses movements and reports `LimitReached` or `Blocked`.
+
+Until the agent replaces them, the dashboard's backend and the search node still send commands straight to PX4. The supervisor therefore does not only filter what the drone service asks: it watches the flight itself and takes over (Offboard mode) when the drone could no longer stop inside a limit, whoever sent it there. How it behaves is in `CONTRACT.md`.
 | Limit | Starting value | PX4 backstop |
 | :-- | :-- | :-- |
 | Height | 1.5 to 30 m | 35 m, then return |
 | Distance from home | 80 m | 90 m, then return |
 | Geofence | A polygon per world | The 90 m circle |
-| Speed | 5 m/s; 1 m/s within 5 m of anything | Same maximum |
+| Speed | 5 m/s; 1 m/s within 5 m of anything | 4.7 m/s, because PX4 overshoots a little |
 | Obstacles | Stop 2 m away | None |
 | Battery | Energy to get home plus 25 points | Critical and emergency levels |
 | Lost link to the Mac | 5 s of silence, then home | Return if the setpoint stream stops |

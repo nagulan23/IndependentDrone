@@ -254,16 +254,21 @@ class DroneController(asyncio.DatagramProtocol):
         """Point the camera gimbal. Pitch is negative below the horizon (-90 looks straight down);
         yaw is degrees relative to the drone's nose. Rates in deg/s (NaN: PX4's default)."""
         self._require_vehicle()
-        if not self.has_gimbal_control:
-            # PX4 ignores gimbal commands until a sender is made the primary controller.
-            taken = await self._command(
-                mavlink.MAV_CMD_DO_GIMBAL_MANAGER_CONFIGURE, SYSTEM_ID, COMPONENT_ID,
-                -1, -1)  # leave the secondary controller as it is
-            if taken != 'ACCEPTED':
-                raise RuntimeError(f'Could not take gimbal control: {taken}')
-            self.has_gimbal_control = True
-        # No lock flags: follow the drone. Device 0: the only gimbal.
-        result = await self._command(mavlink.MAV_CMD_DO_GIMBAL_MANAGER_PITCHYAW, pitch, yaw, pitch_rate, yaw_rate)
+        for _ in range(2):
+            had_control = self.has_gimbal_control
+            if not had_control:
+                # PX4 ignores gimbal commands until a sender is made the primary controller.
+                taken = await self._command(
+                    mavlink.MAV_CMD_DO_GIMBAL_MANAGER_CONFIGURE, SYSTEM_ID, COMPONENT_ID,
+                    -1, -1)  # leave the secondary controller as it is
+                if taken != 'ACCEPTED':
+                    raise RuntimeError(f'Could not take gimbal control: {taken}')
+                self.has_gimbal_control = True
+            # No lock flags: follow the drone. Device 0: the only gimbal.
+            result = await self._command(mavlink.MAV_CMD_DO_GIMBAL_MANAGER_PITCHYAW, pitch, yaw, pitch_rate, yaw_rate)
+            if result == 'ACCEPTED' or not had_control:
+                break
+            self.has_gimbal_control = False  # the drone service has taken it since; take it back
         if result != 'ACCEPTED':
             raise RuntimeError(f'Gimbal command refused: {result}')
         return {'status': 'GIMBAL_POINTING', 'pitchDegrees': pitch, 'yawDegrees': yaw}

@@ -28,6 +28,7 @@ Machines: the Mac runs the backend and frontend; `drone-vm` (Ubuntu 22.04, `ssh 
    - Camera, tree measurement and pad landing (Phase 4): `scripts/phase4_check.sh`, after running `simulation/phase4_build.sh` once on the VM
    - Gimbal camera finds a red car, hovers over it and follows it (Phase 4): `scripts/phase4_gimbal_check.sh`
    - The drone stops itself short of a wall (obstacle guard): `scripts/phase4_obstacle_check.sh`
+   - Commands that ignore every limit cause no breach (Phase 12, on the VM): `simulation/phase12_check.sh`
    - The drone sweeps an area for a colour and hovers over the candidate you confirm: `scripts/phase4_search_check.sh`
    - The vision and language models on the Mac (Phase 5, nothing flies): `scripts/phase5_vision_check.sh`, after `ollama pull qwen2.5-coder:7b` and `ollama pull qwen3-vl:8b-instruct`
    - One typed command finds the white van and ranks it ahead of a red car (Phase 5): `scripts/phase5_search_check.sh`

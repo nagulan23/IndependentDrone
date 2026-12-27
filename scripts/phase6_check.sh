@@ -44,6 +44,6 @@ fi
 RC=$?
 [ $RC = 0 ] && echo "[phase6] PASS" || {
   echo "[phase6] FAIL (rc=$RC)"; tail -n 15 /tmp/backend.log
-  "${SSH[@]}" 'for s in px4 search video obstacle_guard; do echo "--- $s"; tail -n 8 /tmp/$s.log; done'
+  "${SSH[@]}" 'for s in px4 search video supervisor; do echo "--- $s"; tail -n 8 /tmp/$s.log; done'
 }
 exit $RC

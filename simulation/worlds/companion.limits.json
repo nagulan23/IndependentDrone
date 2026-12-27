@@ -1,0 +1,13 @@
+{
+  "height_min_m": 1.5,
+  "height_max_m": 30,
+  "home_radius_m": 80,
+  "geofence": [[-60, -75], [70, -75], [70, 75], [-60, 75]],
+  "speed_mps": 5,
+  "speed_near_mps": 1,
+  "near_m": 5,
+  "obstacle_stop_m": 2,
+  "battery_reserve_points": 25,
+  "link_silence_s": 5,
+  "mission_time_s": 900
+}

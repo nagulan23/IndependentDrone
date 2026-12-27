@@ -17,8 +17,10 @@ VM: `192.168.64.3` (`ssh drone-vm`). Mac on the UTM network: `192.168.64.1`.
 | Companion vision results | VM | TCP 8090 (HTTP) | verified |
 | Landing pad results | VM | TCP 8091 (HTTP) | verified |
 | Red car results | VM | TCP 8092 (HTTP) | verified |
-| Obstacle guard state | VM | TCP 8093 (HTTP) | verified |
+| Guard state (from the safety supervisor) | VM | TCP 8093 (HTTP) | verified |
 | Area search | VM | TCP 8094 (HTTP) | verified |
+| Drone service | VM | TCP 8100 (HTTP) | verified |
+| Safety supervisor | VM | TCP 8101 (HTTP) | verified |
 | Live video: set-up | VM | TCP 8095 (HTTP) | verified |
 | Live video: pictures (WebRTC) | VM -> browser | UDP, port chosen per viewer | verified |
 | Landing target, companion -> PX4 | VM only | UDP 14580 (MAVLink 2) | verified |
@@ -74,11 +76,15 @@ The `car_tracker` node finds the largest red blob (hue wraps around 0), turns it
 
 The backend searches by panning the gimbal (the nose does not turn while it looks), then flies to the car with `DO_REPOSITION`, aiming 2 s ahead of a moving car. It looks straight down once within 3 m. Note: PX4 turns the nose toward its destination when repositioning, so the heading does change in flight. `simulation/phase4_car.sh [east north]` places the red car (default 12 m west, 5 m north) and a blue decoy; `--drive ve vn [s]` drives it, `--truth` prints true positions.
 
-## Obstacle guard (Phase 4)
-The `obstacle_guard` node reads `/lidar/scan` and PX4's velocity. When something lies inside the drone's stopping distance in the direction it is moving (3 m + 1 s of travel + v^2 / 2*2 m/s^2, within +-35 degrees), it takes over: PX4 Offboard mode with a zero-velocity command, then Hold once the drone is still. It overrides any plan and never plans a way round. Hovering next to an obstacle is allowed; only movement toward it is stopped. Tunable with the ROS parameters `clearance_meters`, `reaction_seconds`, `deceleration`, `cone_degrees`.
-`GET http://192.168.64.3:8093/guard` and `GET /api/drone/safety` (backend):
-`{"state":"blocked","nearest_meters":null,"speed":0.0,"stopping":false,"blocked":{"obstacle_meters":12.1,"speed":4.5,"north":0.0,"east":-49.8},"stop_distance_meters":3.0,"age_ms":50}`
-`state` is `clear`, `blocked` (a stop is on record until the drone is 8 m from where it stopped) or `waiting for the lidar`. The backend's plan runner is expected to treat `blocked` as the plan's "blocked" event.
+## Safety supervisor and guard state (Phases 4 and 12)
+The `supervisor` process holds the limits of `simulation/worlds/companion.limits.json` 20 times a second, whoever commands the drone: the backend, the search node or the drone service. When the drone could no longer stop inside a limit it takes over: PX4 Offboard mode, brake, back inside if needed, then Hold. It never plans a way round. It keeps a margin inside each limit (1.5 m to the geofence and the home radius, 1 m to the height limit, 0.3 m to the lowest height), because PX4's position can be a few decimetres wrong. Takeoff, landing and return may be below the lowest height.
+- **Obstacles** (from `/lidar/scan`). A flight commanded elsewhere stops when something lies inside its stopping distance in the direction it moves (3 m + 1 s of travel + v^2 / 2*2 m/s^2, within +-35 degrees); a flight of the drone service slows to `speed_near_mps` within `near_m` and stops before `obstacle_stop_m`. Hovering next to an obstacle is allowed.
+- **Going home** (PX4's return, then landing): when the battery reaches the points needed to get home plus `battery_reserve_points`, after `mission_time_s` in the air, or when the Mac has been silent for `link_silence_s` during a flight of the drone service. For battery and time only a landing is accepted instead; anything else is overridden. If something blocks the way home the drone climbs 4 m at a time, within the height limit, and goes on.
+- **PX4's own backstops** (`simulation/phase1_env.sh`): 35 m height and 90 m distance, 4.7 m/s (PX4 overshoots its maximum a little, and the limit is 5), 18 min, return when the supervisor's setpoints stop, and return when the backend's heartbeats stop (5 s, then 5 s of hovering).
+
+`GET http://192.168.64.3:8093/guard`, the topic `/companion/guard` and `GET /api/drone/safety` (backend):
+`{"state":"blocked","nearest_meters":null,"speed":0.0,"stopping":false,"blocked":{"obstacle_meters":12.1,"speed":4.5,"north":0.0,"east":-49.8,"reason":"obstacle"},"stop_distance_meters":3.0,"age_ms":50}`
+`state` is `clear`, `blocked` (a stop is on record until the drone is 8 m from where it stopped) or `waiting for the lidar`. `reason` is `obstacle`, `height limit`, `lowest height`, `distance from home`, `geofence` or `speed limit`; `obstacle_meters` is null unless it was an obstacle. `nearest_meters` is the nearest thing in any direction. A stop ends a sweep as `blocked`.
 
 PX4 takes companion commands on versioned topics: publish `VehicleCommand` to `/fmu/in/vehicle_command_v1`, not `/fmu/in/vehicle_command` (nobody listens on it, and nothing says so). PX4's own collision prevention works only in manual flight, not for plans.
 
@@ -133,7 +139,7 @@ Mission `state`: `planning`, `running`, `done`, `failed` or `stopped`. Step `sta
 PX4 sends from `drone-vm` UDP 14591 to the Mac, started by `simulation/phase3_link.sh` (default Mac address `192.168.64.1`). The backend replies to the address PX4 sends from, and sends a ground-station heartbeat (system 255) once a second, which satisfies PX4's "connection to the GCS" arming check. The backend takes off by arming, then `MAV_CMD_NAV_TAKEOFF`; lands with `NAV_LAND`; flies with `DO_REPOSITION`.
 
 ## Simulation setting
-`phase2_check.sh` sets `NAV_DLL_ACT` to 0, because it runs with no ground station. This is saved in the VM's PX4 parameters, so it persists; Phase 3 ran with it restored to the default 2. Real hardware must not use 0.
+`phase2_check.sh` sets `NAV_DLL_ACT` to 0, because it runs with no ground station. Every start of the simulation sets it back to 2, with PX4's other backstops and a battery that lasts 20 minutes (`simulation/phase1_env.sh`). Real hardware must not use 0.
 
 ## Telemetry (WebSocket, every 500 ms; status: verified)
 ```json
@@ -187,7 +193,7 @@ A car hover returns `{"status":"HOVERING_OVER_CAR","offsetMeters":0.2,"altitude"
 A search returns `{"status":"SEARCH_FINISHED","colour":"red","candidates":[...]}` (or `SEARCH_BLOCKED` with a `reason`) once the sweep ends; it fails with HTTP 500 if the sweep fails or does not end in 240 s. A confirm returns `{"status":"GOING_TO_CANDIDATE",...}` straight away.
 
 ## Agent layer (designed; section 5 of `docs/ARCHITECTURE_AND_SETUP.md`)
-Status of everything in this section: **designed**. Ports are proposed. The types and a fake of each piece exist (`contracts.agent`, `contracts.fakes`); nothing else here is built, and the endpoints above stay as they are until a phase replaces them.
+Status of this section: the limits file, the drone service without `look`, and the supervisor are **verified** (phase 12); everything else is **designed** and its ports are proposed. The types and a fake of each piece exist (`contracts.agent`, `contracts.fakes`). The endpoints above stay as they are until a phase replaces them.
 
 **Contracts between components** (components are in section 5.2 of `docs/ARCHITECTURE_AND_SETUP.md`). Each is defined in the paragraphs below, in `contracts.agent` as pydantic models, and has a fake on the provider's side (`contracts.fakes`), except Sensing and Truth, whose fakes are saved frames and folders of later phases. A field the other side does not know is refused.
 | Contract | Between | Defined in |
@@ -229,9 +235,11 @@ Errors: `Blocked`, `LimitReached`, `TooDark`, `Lost`, each with a `reason` strin
 
 **Events** to the mission manager, each with the program's state: `found`, `not_found`, `blocked`, `battery_low`, `battery_return`, `surprise`, `user_message`, `limit_used`, `checkpoint`, `done`, `error`. `battery_return`, `limit_used` and `stop` bypass the model.
 
-**Limits file** (VM, read by the supervisor only): `height_min_m`, `height_max_m`, `home_radius_m`, `geofence` (polygon), `speed_mps`, `speed_near_mps`, `near_m`, `obstacle_stop_m`, `battery_reserve_points`, `link_silence_s`, `mission_time_s`. Program and mission budgets (computing 2 s, memory 32 MB, 150 skill calls, 90 s per call, 8 programs, 60 photos, 4 questions, 15 min) are set by the mission manager, not this file.
+**Limits file** (VM, `simulation/worlds/<world>.limits.json`, read once by the supervisor when it starts; `LIMITS_FILE` names another): `height_min_m`, `height_max_m`, `home_radius_m`, `geofence` (corners as [north, east]), `speed_mps`, `speed_near_mps`, `near_m`, `obstacle_stop_m`, `battery_reserve_points`, `link_silence_s`, `mission_time_s`. All are needed; with one missing, unknown or senseless the supervisor does not start, and `phase1_up.sh` fails. Distances are from the start point, speeds over the ground. Program and mission budgets (computing 2 s, memory 32 MB, 150 skill calls, 90 s per call, 8 programs, 60 photos, 4 questions, 15 min) are set by the mission manager, not this file.
 
-**Drone service** (VM, proposed TCP 8100, HTTP and JSON): `POST /fly` `{"point":{...},"face":null}`, `POST /move` `{"forward":0,"right":0,"up":0}`, `POST /aim` `{"heading":null,"tilt":-5}`, `POST /look` returns `{"photo_id":"...","position":{...},"heading":0,"tilt":-5}` and serves `GET /photos/<id>.jpg` and `GET /photos/<id>/depth.png`; `GET /state`. Every command goes through the supervisor and can answer `{"error":"Blocked"|"LimitReached"|"Lost","reason":"..."}`. The supervisor reports on proposed TCP 8101: `GET /supervisor` `{"state":"clear|blocked|returning","nearest_m":null,"limits":{...},"age_ms":50}`.
+**Drone service** (VM, TCP 8100, HTTP and JSON): `POST /fly` `{"point":{"north":0,"east":0,"up":5},"face":null}`, `POST /move` `{"forward":0,"right":0,"up":0}`, `POST /aim` `{"heading":null,"tilt":-5}`, `GET /state` `{"battery_percent":80.1,"minutes_left":9.5,"position":{...},"limits":{...}}`. A movement is answered with `{}` when it has ended (at most 90 s). Height is trimmed into the limits. HTTP 409 `{"error":"Blocked"|"LimitReached"|"Lost","reason":"..."}` when the supervisor refuses or stops it; `Lost` also when another command takes over or the drone is not in the air (takeoff, landing and return stay with the gateway). HTTP 400 for a request that makes no sense. The nose turns towards the target on the way, because the lidar does not see behind. **Every request is a sign of life:** while a movement runs, ask for `/state` at least once a second; after 1.5 s of silence the drone hovers, after `link_silence_s` it goes home. Not built (phase 14): `POST /look` returns `{"photo_id":"...","position":{...},"heading":0,"tilt":-5}` and serves `GET /photos/<id>.jpg` and `GET /photos/<id>/depth.png`.
+
+**Supervisor** (VM, TCP 8101): `GET /supervisor` `{"state":"clear|blocked|returning","nearest_m":null,"limits":{...},"age_ms":50}`. Only for the drone service, refused from other machines: `POST /fly` `{"point":{...},"face":<degrees or null>}` returns `{"id":1}`, `POST /tilt` `{"tilt":-40}`, `POST /contact`, and `GET /flight` with the position, heading, tilt, battery, and the last target's `state` (`flying`, `arrived`, `failed`), `error` and `reason`.
 
 **Model interface** (three calls, one file): `decide(summary) -> {"description": str, "program": str}` (plain text, program not inside JSON); `see(image, question, schema) -> JSON matching schema` (boxes for `find`, `{"answer","reason"}` for `judge`); `write(record) -> str`.
 

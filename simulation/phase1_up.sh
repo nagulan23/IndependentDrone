@@ -1,5 +1,6 @@
 #!/bin/bash
-# Start the agent, PX4 SITL with headless Gazebo, and the odometry node in tmux.
+# Start the agent, PX4 SITL with headless Gazebo, the odometry node, the safety supervisor and the
+# drone service in tmux.
 # CAMERA=1 (Phase 4) flies the camera drone and adds the camera bridge and vision node.
 # GUI=1 also opens the Gazebo window in the VM desktop.
 set -eo pipefail
@@ -57,7 +58,6 @@ start_camera_sim() {
   start car_tracker "PYTHONNOUSERSITE=1 exec ros2 run drone_companion car_tracker_node"
   start search "PYTHONNOUSERSITE=1 exec ros2 run drone_companion search_node"
   start sim_lidar "PYTHONNOUSERSITE=1 exec ros2 run drone_companion sim_lidar_node"
-  start obstacle_guard "PYTHONNOUSERSITE=1 exec ros2 run drone_companion obstacle_guard_node"
   if [ -f "$VIDEO_LIBS/.installed" ]; then
     start video "PYTHONNOUSERSITE=1 PYTHONPATH='$VIDEO_LIBS':\\\$PYTHONPATH exec ros2 run drone_companion video_node"
   else
@@ -73,6 +73,9 @@ else
   start px4 "PHASE1_SIM=1 HEADLESS=1 exec '$REPO_DIR/simulation/launch_simulation.sh' headless"
 fi
 start odometry "exec ros2 run drone_companion odometry_subscriber"
+LIMITS="${LIMITS_FILE:-$REPO_DIR/simulation/worlds/companion.limits.json}"
+start supervisor "PYTHONNOUSERSITE=1 LIMITS_FILE='$LIMITS' exec ros2 run drone_companion supervisor_node"
+start drone_service "PYTHONNOUSERSITE=1 exec ros2 run drone_companion drone_service"
 if [ "${GUI:-0}" = 1 ]; then
   # Opt-in: show Gazebo in the VM desktop (the UTM window). PX4's own GUI launch
   # crashes in this VM (Ogre2 on virtio GL), so run the GUI separately with Ogre 1.
@@ -82,4 +85,11 @@ if [ "${GUI:-0}" = 1 ]; then
   start gz_gui "PHASE1_SIM=1 DISPLAY=:0 XAUTHORITY='$XAUTH' GZ_SIM_RESOURCE_PATH='$REPO_DIR/simulation/models:$PX4_DIR/Tools/simulation/gz/models' exec gz sim -g --render-engine ogre"
   echo "[phase1] Gazebo GUI started in the VM desktop"
 fi
+# No flight without the supervisor. It answers 503 until PX4 gives a position.
+for _ in $(seq 1 20); do
+  CODE=$(curl -s -o /dev/null -m 1 -w '%{http_code}' http://127.0.0.1:8101/supervisor || true)
+  [ "$CODE" = 000 ] || break
+  sleep 0.5
+done
+[ "$CODE" != 000 ] || { echo "The safety supervisor did not start; see /tmp/supervisor.log" >&2; exit 1; }
 echo "[phase1] Started: ${SESSIONS[*]}. Logs: /tmp/<session>.log"
