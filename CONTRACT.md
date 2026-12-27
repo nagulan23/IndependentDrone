@@ -34,16 +34,20 @@ VM: `192.168.64.3` (`ssh drone-vm`). Mac on the UTM network: `192.168.64.1`.
 | `/down_camera/image_raw`, `/down_camera/camera_info` | `sensor_msgs/msg/Image`, `CameraInfo` | verified |
 | `/companion/landing_pad` | `std_msgs/msg/String` (JSON) | verified |
 | `/fmu/out/gimbal_device_attitude_status` | `px4_msgs/msg/GimbalDeviceAttitudeStatus` (earth-frame quaternion, NED) | verified |
-| `/lidar/scan` | `sensor_msgs/msg/LaserScan` (270 degrees, 0.1 to 30 m, nose = 0, counter-clockwise) | verified (simulated) |
+| `/camera/depth` | `sensor_msgs/msg/Image` (`32FC1`, metres along the camera's axis, same size, view and time stamp as `/camera/image_raw`) | verified |
+| `/lidar/points` | `sensor_msgs/msg/PointCloud2` (31 rings of 271 rays, 270 by 60 degrees, forward, left and up from the lidar, leaning with the drone) | verified (simulated) |
+| `/lidar/scan` | `sensor_msgs/msg/LaserScan` (270 degrees, one range per degree, 0.1 to 30 m, nose = 0, counter-clockwise, level) | verified (simulated) |
 | `/companion/guard` | `std_msgs/msg/String` (JSON) | verified |
 | `/companion/car` | `std_msgs/msg/String` (JSON) | verified |
 | `/companion/tree_measurement` | `std_msgs/msg/String` (JSON) | verified |
 | `/companion/image_annotated` | `sensor_msgs/msg/Image` (bgr8, box and height drawn) | verified |
 
-Subscribe to `/fmu/out/*` with best-effort QoS. Subscribe to the camera pictures with reliable QoS and depth 1 (`PICTURES` in `drone_companion/pictures.py`); best effort loses most of them. Odometry position is in metres; in the NED frame, altitude is `-z`. `timestamp` is in microseconds.
+Subscribe to `/fmu/out/*` with best-effort QoS. Subscribe to the camera pictures with reliable QoS and depth 1 (`PICTURES` in `drone_companion/pictures.py`); best effort loses most of them. Every ROS 2 process must run with `FASTRTPS_DEFAULT_PROFILES_FILE` set to `simulation/fastdds.xml`, as `simulation/phase1_env.sh` does; without it pictures arrive in bursts, once a second. Odometry position is in metres; in the NED frame, altitude is `-z`. `timestamp` is in microseconds.
 
 ## Camera and tree measurement (Phase 4)
 The camera topics exist only when the simulation is started with `CAMERA=1`. The camera is 640x480 at 10 Hz, facing forward. `ros_gz_bridge` maps Gazebo `/companion/camera/*` to ROS 2 `/camera/*`.
+
+`/camera/depth` (phase 13) comes from a depth camera in the same place, so pixel for pixel it belongs to the picture with the same time stamp; use `/camera/camera_info` for both. It reaches from 0.1 to 30 m: `inf` is nothing within 30 m, `-inf` something closer than 0.1 m.
 
 The vision node finds the green-and-brown tree, then uses the drone's altitude and attitude to get distance (where the ray to the trunk's base meets the ground) and height. It assumes flat ground and an upright tree fully in view, with the camera at least 2 m up. It learns ground level while landed, so start it before takeoff.
 
@@ -88,7 +92,7 @@ The `supervisor` process holds the limits of `simulation/worlds/companion.limits
 
 PX4 takes companion commands on versioned topics: publish `VehicleCommand` to `/fmu/in/vehicle_command_v1`, not `/fmu/in/vehicle_command` (nobody listens on it, and nothing says so). PX4's own collision prevention works only in manual flight, not for plans.
 
-The simulation's Gazebo lidar needs the Ogre 2 renderer, which crashes on the VM, so `sim_lidar_node` computes the scan from the boxes, ellipsoids and cylinders in the world (cars, tree, wall; not meshes), at the drone's height. A real drone publishes a real lidar on `/lidar/scan` and nothing else changes. `simulation/phase4_wall.sh [east north]` places a wall, `--remove` removes it.
+The simulation's lidar is Gazebo's CPU lidar (`/lidar/points`, 10 Hz). It asks the physics engine, not the renderer, so it sees collision shapes, meshes included, and **nothing that has only a visual**: everything put into a world needs a `<collision>`. Its mesh needs normals (without them Gazebo crashes) and faces that point outward, and an `<ellipsoid>` must be the mesh `model://ball` scaled: on some rays the far side of an ellipsoid, or of an inside-out mesh, is reported. `sim_lidar_node` makes `/lidar/scan` from the points: it undoes the drone's lean and keeps the nearest thing within 0.5 m above or below the drone, by horizontal distance. Things within 0.3 m of the ground, plus 5 cm for each metre of distance, are left out, so the ground is never an obstacle. On a real drone a real lidar publishes `/lidar/points` and nothing else changes. `simulation/phase4_wall.sh [east north]` places a wall, `--remove` removes it.
 
 ## Area search (Phase 4)
 The ground gives a colour and a rectangle; the drone flies the sweep itself and reports candidates. The `search` node needs a flying drone, and a gimbal pointing straight down (the backend does that first). Colours: red, orange, yellow, green, blue (a table in `target_detection.py`; adding one is one row), or `any`: whatever stands out from the ground's own colour (see Phase 5). The sweep is a lawn-mower pattern with 30 % overlap between lanes, lane width from the camera's field of view and the height. Each sighting is placed on the ground with the gimbal's measured attitude and merged with others within 1.5 m; a candidate needs at least 2 sightings and keeps its best frame, with a box drawn on it. A stop by the obstacle guard ends the search as `blocked`; the candidates found so far are kept.
@@ -204,7 +208,7 @@ Status of this section: the limits file, the drone service without `look`, and t
 | Skills and events | Program and skill runtime; skill runtime and mission manager | "Skills", "Events" |
 | Drone service | Skill runtime and drone service | "Drone service" |
 | Limits and supervisor state | Drone service and supervisor | "Limits file", "Drone service" |
-| Sensing | Sensing and drone service or supervisor | The ROS 2 topics above, with `/camera/depth` added when phase 13 decides it |
+| Sensing | Sensing and drone service or supervisor | The ROS 2 topics above: `/camera/image_raw` with `/camera/depth`, `/lidar/points`, `/lidar/scan` |
 | Truth and mission folder | Scorer and worlds, scorer and mission manager | "Test truth file", "Mission folder" |
 
 **Gateway additions.** Every endpoint and message above stays. Added: `POST /api/agent/mission` `{"request":"Can you find an opening into this building."}` returns 202 `{"id":4}` (409 while another mission runs, as now); `POST /api/agent/reply` `{"id":4,"text":"2"}`; `GET /api/agent/missions/<id>/report` returns the report with links to its pictures. WebSocket messages in the same envelope as today (`type`, `data`, `timestamp`), with these `data`: `AGENT_UPDATE` `{"id":4,"request":"...","state":"asking","description":"...","programs":[{"n":1,"state":"done"}],"events":[{"at":0,"kind":"found","note":"..."}],"report":null}`, where `state` is `planning`, `rehearsing`, `flying`, `asking`, `redeciding`, `reporting`, `done`, `failed` or `stopped`, and `ASK` `{"id":4,"question":"...","options":[{"n":1,"label":"...","image":"/api/agent/photos/<id>.jpg"}],"wait_s":120}`. Stop, Land and Return keep their endpoints and meanings (the user's "come home" is Return, and "stop" is Stop; neither goes through the model).

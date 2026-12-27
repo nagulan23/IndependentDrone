@@ -38,8 +38,11 @@ car() { # name color x y
 import sys
 name, color, x, y = sys.argv[1:]
 rgb = {'red': '.85 .05 .05 1', 'blue': '.05 .1 .85 1'}[color]
+# The lidar sees the car, but nothing bumps into it: it is driven by setting its place 10 times a second,
+# which gives no real contact, and a drone told to land above it must reach the ground.
+NO_CONTACT = '<surface><contact><collide_bitmask>0</collide_bitmask></contact></surface>'
 def visual(n, pose, geometry, material):
-    return f'<visual name="{n}"><pose>{pose}</pose><geometry>{geometry}</geometry><material><ambient>{material}</ambient><diffuse>{material}</diffuse></material></visual>'
+    return f'<visual name="{n}"><pose>{pose}</pose><geometry>{geometry}</geometry><material><ambient>{material}</ambient><diffuse>{material}</diffuse></material></visual><collision name="{n}"><pose>{pose}</pose><geometry>{geometry}</geometry>{NO_CONTACT}</collision>'
 box = lambda sx, sy, sz: f'<box><size>{sx} {sy} {sz}</size></box>'
 parts = [visual('body', '0 0 .55 0 0 0', box(4, 1.8, .7), rgb),
          visual('cabin', '-.2 0 1.1 0 0 0', box(2, 1.7, .5), rgb)]

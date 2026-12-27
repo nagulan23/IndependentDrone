@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- PX4's x500_gimbal layout (gimbal camera) plus a camera facing down for precision landing. -->
+<!-- PX4's x500_gimbal layout (gimbal camera) plus a camera facing down for precision landing and a lidar. -->
 <sdf version='1.9'>
   <model name='x500_companion'>
     <include merge='true'>
@@ -46,5 +46,36 @@
       <parent>base_link</parent>
       <child>down_camera_link</child>
     </joint>
+    <!-- "lidar" is Gazebo's CPU lidar: it asks the physics engine, so it needs no renderer and sees
+         collision shapes only. It stands above the propellers. 31 rings, 2 degrees apart, so that
+         some ring is level while the drone leans. -->
+    <link name="lidar_link">
+      <pose relative_to="base_link">0 0 .25 0 0 0</pose>
+      <inertial>
+        <mass>0.010</mass>
+        <inertia>
+          <ixx>0.00001</ixx><ixy>0</ixy><ixz>0</ixz>
+          <iyy>0.00001</iyy><iyz>0</iyz><izz>0.00001</izz>
+        </inertia>
+      </inertial>
+      <sensor name="lidar" type="lidar">
+        <gz_frame_id>lidar_link</gz_frame_id>
+        <topic>companion/lidar</topic>
+        <lidar>
+          <scan>
+            <horizontal><samples>271</samples><resolution>1</resolution><min_angle>-2.35619</min_angle><max_angle>2.35619</max_angle></horizontal>
+            <vertical><samples>31</samples><resolution>1</resolution><min_angle>-0.523599</min_angle><max_angle>0.523599</max_angle></vertical>
+          </scan>
+          <range><min>0.1</min><max>30</max></range>
+        </lidar>
+        <always_on>1</always_on>
+        <update_rate>10</update_rate>
+      </sensor>
+    </link>
+    <joint name="LidarJoint" type="fixed">
+      <parent>base_link</parent>
+      <child>lidar_link</child>
+    </joint>
+    <plugin filename="gz-sim-cpu-lidar-system" name="gz::sim::systems::CpuLidar"/>
   </model>
 </sdf>

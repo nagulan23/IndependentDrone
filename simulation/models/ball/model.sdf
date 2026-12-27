@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sdf version="1.9">
+  <model name="ball">
+    <static>true</static>
+    <link name="link">
+      <collision name="ball"><geometry><mesh><uri>model://ball/meshes/ball.obj</uri></mesh></geometry></collision>
+      <visual name="ball"><geometry><mesh><uri>model://ball/meshes/ball.obj</uri></mesh></geometry></visual>
+    </link>
+  </model>
+</sdf>
