@@ -73,6 +73,7 @@ export function place({ north_meters: north, east_meters: east }) {
 export function guardText(guard) {
   if (!guard) return NONE;
   if (guard.state === 'clear') return 'Clear';
+  if (guard.state === 'blocked' && guard.blocked && guard.blocked.obstacle_meters == null) return `Stopped: ${guard.blocked.reason}`;
   if (guard.state === 'blocked') return guard.blocked ? `Stopped, ${metres(guard.blocked.obstacle_meters)} ahead` : 'Stopped';
   return 'No lidar';
 }

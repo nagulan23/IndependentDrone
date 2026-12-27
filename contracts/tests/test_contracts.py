@@ -1,4 +1,5 @@
 """Each fake keeps its contract, and the exported schemas are the current ones."""
+import json
 from pathlib import Path
 
 from contracts import agent, companion, gateway, schema
@@ -107,3 +108,10 @@ async def test_the_mission_manager_asks_and_reports():
 def test_the_starting_limits_are_those_of_the_design():
     limits = Limits(geofence=FENCE)
     assert (limits.height_max_m, limits.home_radius_m, limits.speed_mps, limits.obstacle_stop_m) == (30, 80, 5, 2)
+
+
+def test_the_limits_file_on_the_vm_keeps_the_contract():
+    path = Path(__file__).parents[2] / 'simulation/worlds/companion.limits.json'
+    limits = Limits(**json.loads(path.read_text()))
+    assert set(json.loads(path.read_text())) == set(Limits.model_fields)
+    assert agent.SupervisorState(state='clear', nearest_m=None, limits=limits, age_ms=50).limits.speed_mps == 5

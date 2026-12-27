@@ -10,6 +10,7 @@ MAC_IP="${MAC_IP:-192.168.64.1}"
 T() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 
 scripts/deploy.sh --apply >/dev/null || { echo "[phase3] FAIL: deploy"; exit 1; }
+"${SSH[@]}" 'timeout 60 ~/IndependentDrone/simulation/phase4_build.sh --companion-only >/tmp/phase4_companion.log 2>&1' || { echo "[phase3] FAIL: companion build"; exit 1; }
 STARTED=0
 if ! "${SSH[@]}" 'tmux has-session -t =px4' 2>/dev/null; then
   "${SSH[@]}" 'cd ~/IndependentDrone && timeout 60 simulation/phase1_up.sh' || { echo "[phase3] FAIL: could not start the simulation"; exit 1; }

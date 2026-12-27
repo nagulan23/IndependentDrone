@@ -2,7 +2,7 @@
 
 The ground starts a search (colour, rectangle, height), the drone flies the sweep by itself,
 watches with the downward-pointing gimbal camera, and keeps each candidate's best frame and
-position. The ground looks at the frames and decides. The obstacle guard still overrides the
+position. The ground looks at the frames and decides. The safety supervisor still overrides the
 flight; a stop ends the search as "blocked".
 """
 import json
@@ -202,8 +202,10 @@ class SearchNode(Node):
             if here is None or height is None:
                 return
             if self.guard.get('state') == 'blocked' and self.guard.get('blocked'):
+                stop = self.guard['blocked']
                 self.state, self.reason = 'blocked', (
-                    f"stopped by the obstacle guard ({self.guard['blocked']['obstacle_meters']} m ahead)")
+                    f"stopped by the safety supervisor ({stop['reason']})" if stop['obstacle_meters'] is None
+                    else f"stopped by the obstacle guard ({stop['obstacle_meters']} m ahead)")
                 return
             if self.index >= len(self.waypoints):
                 self.state = 'finished'

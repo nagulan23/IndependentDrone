@@ -43,4 +43,5 @@ test('places and the obstacle guard', () => {
   assert.equal(place({ north_meters: 21.2, east_meters: -4 }), '21 m north, 4 m west');
   assert.equal(guardText(null), '–');
   assert.equal(guardText({ state: 'blocked', blocked: { obstacle_meters: 10.04 } }), 'Stopped, 10.0 m ahead');
+  assert.equal(guardText({ state: 'blocked', blocked: { obstacle_meters: null, reason: 'height limit' } }), 'Stopped: height limit');
 });

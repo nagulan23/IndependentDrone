@@ -17,7 +17,7 @@ trap cleanup EXIT
 
 scripts/deploy.sh --apply >/dev/null || fail "deploy"
 if "${SSH[@]}" 'tmux has-session -t =px4' 2>/dev/null; then
-  "${SSH[@]}" 'tmux has-session -t =obstacle_guard' 2>/dev/null ||
+  "${SSH[@]}" 'tmux has-session -t =sim_lidar' 2>/dev/null ||
     fail "a simulation without the camera is running; stop it with simulation/phase1_down.sh on drone-vm"
 fi
 (T 60 .venv/bin/python -m pytest -q >/tmp/obstacle_backend_unit.log 2>&1) & BACKEND_UNIT=$!
@@ -41,6 +41,6 @@ fi
 RC=$?
 [ $RC = 0 ] && echo "[obstacle] PASS" || {
   echo "[obstacle] FAIL (rc=$RC)"; tail -n 15 /tmp/backend.log
-  "${SSH[@]}" 'for s in px4 sim_lidar obstacle_guard; do echo "--- $s"; tail -n 8 /tmp/$s.log; done'
+  "${SSH[@]}" 'for s in px4 sim_lidar supervisor; do echo "--- $s"; tail -n 8 /tmp/$s.log; done'
 }
 exit $RC
