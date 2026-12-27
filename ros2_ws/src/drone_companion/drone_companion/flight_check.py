@@ -13,6 +13,7 @@ from drone_companion.odometry_subscriber import TOPIC
 BIN = os.path.expanduser('~/PX4-Autopilot/build/px4_sitl_default/bin')
 COMMANDER = f'{BIN}/px4-commander'
 PARAM = f'{BIN}/px4-param'
+ODOMETRY_TIMEOUT_S = 60.0  # a start takes 21 s, more when PX4 rebuilds something first
 CLIMB_M = 2.0       # PX4's default takeoff altitude is 2.5 m
 CLIMB_TIMEOUT_S = 30.0
 LAND_TIMEOUT_S = 40.0
@@ -52,7 +53,7 @@ def main(args=None):
                              text=True, timeout=10)
         print(f'commander {" ".join(cmd)}: {(out.stdout + out.stderr).strip()[:150]}')
 
-    if not spin_until(lambda: state['n'] >= 20, 20):
+    if not spin_until(lambda: state['n'] >= 20, ODOMETRY_TIMEOUT_S):
         fail('no odometry')
     # Without a ground station PX4 refuses to arm ("No connection to the GCS").
     # Disable that data-link-loss check in simulation only.
