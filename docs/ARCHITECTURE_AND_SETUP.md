@@ -7,7 +7,7 @@
 |                            HOST (M3 Mac / macOS)                                  |
 |                                                                                   |
 |  +------------------------------+       +--------------------------------------+  |
-|  | React Frontend Dashboard     |       | Node.js Cloud Backend (The Brain)    |  |
+|  | React Frontend Dashboard     |       | Python Cloud Backend (The Brain)     |  |
 |  | - Port 3000                  |       | - Port 4000 (HTTP/WS)               |  |
 |  | - Commands, video, results   |       | - MAVLink ground station (UDP 14550)|  |
 |  +--------------+---------------+       +------------------+-------------------+  |
@@ -55,7 +55,7 @@ Plans are data, not code: a sequence of steps, later with handlers for events (f
 | What the model sees | A clean crop around the candidate, from the sighting that shows it from about 45 degrees | Several things can be in one frame, and a van from straight above is only a white rectangle |
 | Test objects | Boxes, cylinders and ellipsoids built by script (`simulation/phase5_objects.sh`) | No downloads or licences, and the simulated lidar sees only those shapes |
 | Cameras in the VM | Ogre 1 on the VM desktop, not Ogre 2 | Ogre 2 hangs headless and used 8.5 GB; this is also why the lidar is computed, not rendered |
-| Live video | WebRTC with aiortc, straight from a node on the drone's computer to the browser; the backend only passes on the set-up messages | `Documents/` asks for WebRTC. Sending the video through Node.js would add a second encoder on the Mac, which has no memory to spare |
+| Live video | WebRTC with aiortc, straight from a node on the drone's computer to the browser; the backend only passes on the set-up messages | `Documents/` asks for WebRTC. Sending the video through the backend would add a second encoder on the Mac, which has no memory to spare |
 | Stopping | Stop, Land and Return end the mission in the backend and the sweep on the drone, and are never refused | A sweep is flown by the drone itself and would send its next waypoint over a landing |
 | Dashboard | Shows only what the backend sent, and a dash when there is nothing; a candidate is flown to only when a person presses its button | A number that looks live but is not is worse than none |
 | Companion commands | Published on `/fmu/in/vehicle_command_v1` | The unversioned topic silently goes nowhere |
@@ -273,9 +273,10 @@ The Companion Computer inside the VM listens to PX4 uORB topics via Micro-XRCE-D
 
 2. **Start the Cloud Orchestration Backend on your Mac Host:**
    ```bash
-   cd /Users/nags/Documents/GitHub/IndependentDrone/backend
-   npm install
-   VM_IP=<YOUR_VM_IP> npm run dev
+   brew install uv
+   cd /Users/nags/Documents/GitHub/IndependentDrone
+   uv sync
+   cd backend && uv run gateway
    ```
 
 3. **Test Natural Language Drone Dispatch via REST API:**
@@ -349,7 +350,7 @@ Agreed on 2026-12-26. This is the layer that turns a typed sentence into a missi
 
 Mac to VM is HTTP and JSON, photos as JPEG. If the Mac goes silent the supervisor hovers for 5 s, then flies home. If the supervisor dies, its setpoint stream stops and PX4 leaves Offboard mode into its own failsafe. Positions are metres north and east of the takeoff point and height above it; the model never sees latitude or longitude. The clock keeps running while the model thinks, so hovering costs battery.
 
-**Language: Python for everything new.** The agent layer, the supervisor, the drone service and the scorer are written in Python; the browser pages stay React. Reasons: Monty (the sandbox) and its type checker are Python, so the skill API is written once as typed Python and is both what the program is checked against and what the runtime implements; ROS 2 Humble, MAVSDK (installable here as an aarch64 wheel), OpenCV, numpy, the Ollama client, the Blender and Gazebo scripts and the scoring all need Python anyway, so a Node mission manager would need a Python bridge on each side. Against it: the Mac backend is about 2,500 lines of Node with 11 test files, and Monty's npm package was not tested. The Node backend is therefore not rewritten at once: it keeps serving the dashboard through its existing contract until a Python gateway replaces it (phase 11), and it is then removed. On the VM, components run on the system Python 3.10 that ROS 2 Humble needs; on the Mac, Python 3.12 managed with `uv`. Shared types live in one `contracts` package written for 3.10 and later.
+**Language: Python for everything new.** The agent layer, the supervisor, the drone service and the scorer are written in Python; the browser pages stay React. Reasons: Monty (the sandbox) and its type checker are Python, so the skill API is written once as typed Python and is both what the program is checked against and what the runtime implements; ROS 2 Humble, MAVSDK (installable here as an aarch64 wheel), OpenCV, numpy, the Ollama client, the Blender and Gazebo scripts and the scoring all need Python anyway, so a Node mission manager would need a Python bridge on each side. The Mac backend was Node until phase 11 replaced it with the Python gateway in `backend/`, behind the same HTTP and WebSocket. On the VM, components run on the system Python 3.10 that ROS 2 Humble needs; on the Mac, Python 3.12 managed with `uv`. Shared types live in one package, `contracts/`, written for 3.10 and later.
 
 **Components and contracts.** Each component owns one domain, talks to its neighbours only through the contract in `CONTRACT.md`, and comes with a fake of itself so its neighbours can be built and tested without it.
 | Component | Runs on | Owns | Takes in | Gives out | Neighbours build against |
@@ -363,7 +364,7 @@ Mac to VM is HTTP and JSON, photos as JPEG. If the Mac goes silent the superviso
 | Sensing | VM | Camera, depth and lidar bridges; pixel and depth to position | Gazebo topics | Photos, depth, ranges for the service and supervisor | Saved frames and ROS 2 bags |
 | Worlds and scorer | VM and Mac | The three worlds, truth files, scoring | Mission folders, truth | Scores | Saved mission folders |
 
-A contract is code: pydantic models in the `contracts` package, JSON schemas exported from them, and a contract test on each side. A change to one goes in `CONTRACT.md` in the same change.
+A contract is code: pydantic models in `contracts/`, JSON schemas exported from them (`contracts/schemas.json`), a fake of each piece of the agent layer (`contracts.fakes`), and a contract test on each side. Sensing and the worlds have no fake yet: they need saved frames and mission folders, which phases 13 and 16 make. A change to one goes in `CONTRACT.md` in the same change.
 
 ### 5.3 Skills
 Sixteen skills; none names a kind of object (what to look for is plain words from the model). Signatures and types are in `CONTRACT.md`.
@@ -486,7 +487,7 @@ Each flight records whether any limit was broken (measured from Gazebo, not the 
 | Layer | Choice | Rejected |
 | :-- | :-- | :-- |
 | Chat | The existing dashboard, with a question card (numbered pictures, answer box) | A second chat in the terminal; voice |
-| Mission manager, gateway, supervisor, drone service | Python (3.12 on the Mac, 3.10 on the VM); the gateway replaces the Node backend | Keeping Node for the agent layer |
+| Mission manager, gateway, supervisor, drone service | Python (3.12 on the Mac, 3.10 on the VM) | Keeping Node for the agent layer |
 | Model runner | Ollama (llama.cpp or MLX if too slow) | Paid cloud models |
 | Model | Qwen3.5 4B, compared with 9B | A separate detector (added only if measured) |
 | Sandbox | Monty | QuickJS (fallback), RestrictedPython (its docs say it is not a sandbox), syntax-tree checks (smolagents' was escaped in 2025), a custom language, a container per program |

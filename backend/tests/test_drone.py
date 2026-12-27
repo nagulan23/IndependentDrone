@@ -1,3 +1,4 @@
+import asyncio
 import math
 import time
 
@@ -77,3 +78,24 @@ async def test_a_damaged_packet_is_skipped():
     for _ in range(3):
         drone.datagram_received(good, ('127.0.0.1', 1))
     assert drone.telemetry().batteryRemainingPercent == 77
+
+
+async def test_the_heartbeat_survives_a_failed_send(monkeypatch):
+    """PX4 flies home when the ground station goes silent."""
+    drone = DroneController('udp://127.0.0.1:0')
+    drone.remote = ('127.0.0.1', 1)
+    sent = []
+
+    def send(message):
+        sent.append(message)
+        raise OSError('network is down')
+    drone._send = send
+    monkeypatch.setattr('gateway.drone.asyncio.sleep', lambda s, sleep=asyncio.sleep: sleep(0.001))
+    await drone.connect()
+    await asyncio.wait_for(until(lambda: len(sent) > 2), 1)
+    drone.close()
+
+
+async def until(true):
+    while not true():
+        await asyncio.sleep(0)

@@ -1,14 +1,16 @@
-// Shared by the self-checks: runs the backend on a spare port and talks to its API.
-import { spawn } from 'child_process';
-import { openSync } from 'fs';
+// For test_dashboard.js: runs the backend on a spare port and talks to its API.
+// backend/checks/harness.py does the same for the checks that need no browser.
+import { spawn } from 'node:child_process';
+import { openSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 export const PORT = process.env.CHECK_PORT || '4100';
-const BASE = `http://127.0.0.1:${PORT}`;
 const LOG = '/tmp/backend.log';
+const GATEWAY = fileURLToPath(new URL('../.venv/bin/gateway', import.meta.url));
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export async function api(method, path, body) {
-  const res = await fetch(`${BASE}${path}`, {
+  const res = await fetch(`http://127.0.0.1:${PORT}${path}`, {
     method,
     headers: { 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
@@ -30,12 +32,9 @@ export async function waitFor(label, predicate, timeoutMs) {
 }
 
 /** Start the backend, connect to PX4, run the check, then exit 0 (PASS) or 1 (FAIL). */
-export function runCheck(check, { timeoutMs, env = {} }) {
-  const logFd = openSync(LOG, 'w');
-  const backend = spawn('../.venv/bin/gateway', [], {
-    env: { ...process.env, ...env, PORT },
-    stdio: ['ignore', logFd, logFd],
-  });
+export function runCheck(check, { timeoutMs }) {
+  const log = openSync(LOG, 'w');
+  const backend = spawn(GATEWAY, [], { env: { ...process.env, PORT }, stdio: ['ignore', log, log] });
   const finish = (code, message) => {
     console.log(message);
     backend.kill();

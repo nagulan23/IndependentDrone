@@ -369,7 +369,8 @@ def create_app(drone, companion):
         middleware=[Middleware(CORSMiddleware, allow_origins=['*'], allow_methods=['*'], allow_headers=['*'])],
         exception_handlers={
             Refused: answer_refused, RuntimeError: answer_failed, ValueError: answer_failed, OSError: answer_failed,
-            KeyError: answer_failed, TypeError: answer_failed})
+            KeyError: answer_failed, TypeError: answer_failed,
+            Exception: answer_failed})  # this one also logs a traceback, for what nobody foresaw
 
 
 def main():

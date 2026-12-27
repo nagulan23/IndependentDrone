@@ -7,6 +7,7 @@
 # Takes about 40 minutes; PART=takeoff or PART=pictures runs one half (pictures: about 2 minutes).
 set -u
 cd "$(dirname "$0")/.."
+uv sync --frozen --quiet || { echo "FAIL: uv sync (the Python environment)"; exit 1; }
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=5 drone-vm)
 MAC_IP="${MAC_IP:-192.168.64.1}"
 RUNS="${RUNS:-20}"
@@ -48,6 +49,6 @@ fi
 if [ "$PART" != takeoff ]; then
   vm 'CAMERA=1 timeout 90 simulation/phase1_up.sh' || fail "could not start the camera simulation"
   vm "timeout 45 simulation/phase3_link.sh $MAC_IP" || fail "PX4 link"
-  (cd backend && T 160 node src/test_pictures.js) || fail "pictures"
+  (cd backend && T 160 ../.venv/bin/python -m checks.pictures) || fail "pictures"
 fi
 echo "[phase10] PASS"

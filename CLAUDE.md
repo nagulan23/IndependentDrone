@@ -8,11 +8,12 @@ One document per purpose, edited in place. Do not add a second plan, handoff or 
 ## Two machines
 | Where | Runs | Path |
 | :-- | :-- | :-- |
-| Mac (this machine) | `frontend/` (React), `backend/` (Node.js) | this repo |
+| Mac (this machine) | `frontend/` (React), `backend/` (Python), `contracts/` (shared types, Python 3.10 and later) | this repo |
 | `drone-vm` (192.168.64.3, `droneuser`, Ubuntu 22.04 ARM64) | PX4 SITL, Gazebo, MicroXRCEAgent, ROS 2 Humble | `~/IndependentDrone` |
 
 - Edit on the Mac, then deploy. Do not edit the VM copy.
-- Preview a deploy: `scripts/deploy.sh`. Apply it: `scripts/deploy.sh --apply`. It uses rsync, never deletes VM files, and skips `backend/` and `frontend/`.
+- Preview a deploy: `scripts/deploy.sh`. Apply it: `scripts/deploy.sh --apply`. It uses rsync, never deletes VM files, and skips `backend/`, `frontend/` and `.venv/`.
+- Python on the Mac: `uv sync` in the repo root builds `.venv` (Python 3.12) from `uv.lock`. After adding a package to a `pyproject.toml`, run it again and commit `uv.lock`. A changed type in `contracts/` also needs `uv run python -m contracts.schema > contracts/schemas.json`.
 - Run VM commands with a limit: `ssh -o BatchMode=yes -o ConnectTimeout=10 drone-vm '<command>'`.
 - `sudo` on the VM is the user's step. Give them the exact command.
 
@@ -29,9 +30,10 @@ NEVER run PX4 SITL, Gazebo, MicroXRCEAgent, ROS 2 nodes, or dev servers in the f
 - Build: `simulation/phase1_build.sh`
 - Start / stop: `simulation/phase1_up.sh` / `simulation/phase1_down.sh`. Add `GUI=1` to the start command to see Gazebo in the VM desktop (UTM window).
 - Self-checks: `simulation/phase1_check.sh` (odometry), `simulation/phase2_check.sh` (takeoff and land; start the sim first)
-- Phase 3 (Mac): `scripts/phase3_check.sh` starts the sim if needed, links PX4 to this Mac (`simulation/phase3_link.sh`), and runs `backend/src/test_drone.js`. Run the backend itself with `cd backend && npm run dev > /tmp/backend.log 2>&1 &` (no tmux on the Mac).
+- Unit tests (Mac): `uv run pytest` (backend and contracts, about 10 s, nothing else needed).
+- Phase 3 (Mac): `scripts/phase3_check.sh` starts the sim if needed, links PX4 to this Mac (`simulation/phase3_link.sh`), and runs `backend/checks/drone.py`. Run the backend itself with `cd backend && uv run gateway > /tmp/backend.log 2>&1 &` (no tmux on the Mac).
 - Phase 4: build the camera bridge once on the VM with `simulation/phase4_build.sh` (long, use tmux). Start with `CAMERA=1 simulation/phase1_up.sh` (needs the VM desktop logged in). Check from the Mac: `scripts/phase4_check.sh` (tree, pad) `scripts/phase4_gimbal_check.sh` (red car with the gimbal) and `scripts/phase4_obstacle_check.sh` (stops short of a wall), `scripts/phase4_search_check.sh` (sweeps a garden for a red RC car, then a tilted sweep for a red sign).
-- Phase 5 (Mac, needs Ollama running with `qwen2.5-coder:7b` and `qwen3-vl:8b-instruct`): `scripts/phase5_vision_check.sh` (models only, nothing flies) and `scripts/phase5_search_check.sh` ("find the white van"). Compare planners with `cd backend && node src/eval_planner.js <model> [<model>]`.
+- Phase 5 (Mac, needs Ollama running with `qwen2.5-coder:7b` and `qwen3-vl:8b-instruct`): `scripts/phase5_vision_check.sh` (models only, nothing flies) and `scripts/phase5_search_check.sh` ("find the white van"). Compare planners with `cd backend && uv run python -m checks.planner <model> [<model>]`, vision models with `checks.bakeoff_vision`.
 - Phase 6: install the live video library once on the VM with `simulation/phase6_build.sh`. Check from the Mac: `scripts/phase6_check.sh` (the dashboard in Chrome, with the real models; needs Google Chrome). Run the dashboard with the backend running: `cd frontend && npm run dev > /tmp/frontend.log 2>&1 &`, then http://localhost:3000.
 - Phase 10 (Mac): `scripts/phase10_check.sh` runs the Phase 2 check (plain drone) and the Phase 3 check (camera drone) 20 times in turn from fresh starts, compares the reported height with Gazebo's, and counts the pictures each vision node gets during a sweep. About 40 minutes; run it in the background. `PART=pictures` (about 2 minutes) or `PART=takeoff` runs one half; `RUNS=3` does fewer runs.
 - tmux sessions: `px4`, `xrce_agent`, `odometry`, `gz_gui` (GUI only), `gz_sim`, `camera_bridge`, `tree_measurement`, `landing_pad`, `car_tracker`, `car_mover`, `sim_lidar`, `obstacle_guard`, `search`, `video` (camera only)

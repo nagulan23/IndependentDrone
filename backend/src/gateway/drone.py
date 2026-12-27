@@ -141,8 +141,11 @@ class DroneController(asyncio.DatagramProtocol):
         while True:
             await asyncio.sleep(1)
             if self.remote:
-                self._send(mavlink.MAVLink_heartbeat_message(
-                    mavlink.MAV_TYPE_GCS, mavlink.MAV_AUTOPILOT_INVALID, 0, 0, mavlink.MAV_STATE_ACTIVE, 3))
+                try:
+                    self._send(mavlink.MAVLink_heartbeat_message(
+                        mavlink.MAV_TYPE_GCS, mavlink.MAV_AUTOPILOT_INVALID, 0, 0, mavlink.MAV_STATE_ACTIVE, 3))
+                except Exception as error:  # keep trying: without heartbeats PX4 flies home
+                    log.error('heartbeat not sent: %s', error)
 
     async def _command(self, command, p1=0, p2=0, p3=0, p4=0, p5=0, p6=0, p7=0, timeout=3.0):
         """Send a COMMAND_LONG and wait for PX4's acknowledgement; answers with the MAV_RESULT name."""
@@ -189,6 +192,7 @@ class DroneController(asyncio.DatagramProtocol):
         return {'status': 'ARMED'}
 
     async def takeoff(self, altitude=5.0):
+        self._require_vehicle()
         log.info('Arming and taking off to %s m...', altitude)
         if not self.state.isArmed:
             await self.arm()

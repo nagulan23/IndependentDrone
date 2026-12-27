@@ -5,6 +5,7 @@
 # Run simulation/phase4_build.sh on drone-vm once before the first check.
 set -u
 cd "$(dirname "$0")/.."
+uv sync --frozen --quiet || { echo "FAIL: uv sync (the Python environment)"; exit 1; }
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=5 drone-vm)
 MAC_IP="${MAC_IP:-192.168.64.1}"
 T() { perl -e 'alarm shift; exec @ARGV' "$@"; }
@@ -19,7 +20,7 @@ if "${SSH[@]}" 'tmux has-session -t =px4' 2>/dev/null; then
   "${SSH[@]}" 'tmux has-session -t =landing_pad' 2>/dev/null ||
     fail "a simulation without the camera is running; stop it with simulation/phase1_down.sh on drone-vm"
 fi
-(cd backend && T 30 npm test >/tmp/phase4_backend_unit.log 2>&1) & BACKEND_UNIT=$!
+(T 60 .venv/bin/python -m pytest -q >/tmp/phase4_backend_unit.log 2>&1) & BACKEND_UNIT=$!
 "${SSH[@]}" 'cd ~/IndependentDrone && timeout 60 simulation/phase4_build.sh --companion-only >/tmp/phase4_companion.log 2>&1 &&
   cd ros2_ws/src/drone_companion && PYTHONNOUSERSITE=1 PYTHONPATH=. timeout 30 python3 -m pytest -q -p no:cacheprovider test' || fail "companion build or unit tests"
 wait "$BACKEND_UNIT" || fail "backend unit tests (/tmp/phase4_backend_unit.log)"
@@ -36,7 +37,7 @@ fi
     timeout 20 ros2 topic echo --once --no-arr "$t" >/dev/null || { echo "no messages on $t"; exit 1; }
   done; echo "[phase4] Camera, result and annotated-image topics are live"' || fail "ROS 2 topics"
 
-(cd backend && T 200 node src/test_camera.js)
+(cd backend && T 200 ../.venv/bin/python -m checks.camera)
 RC=$?
 [ $RC = 0 ] && echo "[phase4] PASS" || {
   echo "[phase4] FAIL (rc=$RC)"; tail -n 15 /tmp/backend.log

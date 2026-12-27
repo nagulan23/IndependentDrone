@@ -2,6 +2,8 @@
 
 Status: **verified** = observed running, **code** = read from this repo, **expected** = documented default, not yet observed, **designed** = agreed in section 5 of `docs/ARCHITECTURE_AND_SETUP.md`, not built.
 
+Messages marked verified and the agent layer are also code: pydantic models in `contracts/src/contracts/` (`gateway.py`, `companion.py`, `agent.py`), exported as JSON schemas to `contracts/schemas.json`. A change here is made there in the same change; a test fails when the schemas are stale.
+
 ## Hosts and ports
 VM: `192.168.64.3` (`ssh drone-vm`). Mac on the UTM network: `192.168.64.1`.
 
@@ -90,13 +92,13 @@ The ground gives a colour and a rectangle; the drone flies the sweep itself and 
 The node listens to the camera only while searching: an idle listener slowed the car tracker. `simulation/phase4_garden.sh [east north]` places a red RC car (default 12 east, 27 north), a red flower pot and a blue toy car; `--truth` and `--remove`.
 
 ## Ground vision and LLM (Phase 5)
-Both models run in Ollama on the Mac. `OLLAMA_HOST`, `VISION_MODEL`, `OLLAMA_MODEL` (planner) and `OLLAMA_FALLBACK_MODEL` override the defaults in `vision.js` and `llm.js`. Boxes from `qwen3-vl` are on a 0 to 1000 grid and from `qwen2.5vl` in pixels; the backend returns pixels of the original picture either way. A model that thinks first (`qwen3-vl:8b`, the thinking version) cannot answer in one word and is not usable here.
+Both models run in Ollama on the Mac. `OLLAMA_HOST`, `VISION_MODEL`, `OLLAMA_MODEL` (planner) and `OLLAMA_FALLBACK_MODEL` override the defaults in `vision.py` and `planner.py`. Boxes from `qwen3-vl` are on a 0 to 1000 grid and from `qwen2.5vl` in pixels; the backend returns pixels of the original picture either way. A model that thinks first (`qwen3-vl:8b`, the thinking version) cannot answer in one word and is not usable here.
 
 `POST /api/vision/ask` `{"image":"<base64 JPEG or PNG>","question":"Is there an open door?","box":true}` (at most 15 MB; `box` optional, default true):
 `{"answer":"yes","confidence":0.74,"likelihood":0.74,"box":{"x":287,"y":231,"width":128,"height":106},"model":"qwen3-vl:8b-instruct"}`
 `answer` is `yes`, `no` or `unsure`. `confidence` is the probability the model gave to its answer against the opposite one, not a measured accuracy; `likelihood` is the probability of yes. The model is cautious, so compare likelihoods between pictures rather than trust the plain no: a right description can score 0.2 where a wrong one scores 0.00. `box` is in the photo's pixels, asked for only after a yes, and null when there is none. HTTP 400: not a photo, or no question. HTTP 502: Ollama or the model failed.
 
-**Planning.** `qwen2.5-coder:7b` plans (19 of 20 on `eval_planner.js`, the miss being an area given with south and north in one sentence; on the first 18 sentences the vision model got 14 and mistook north for south, so it does not plan). `OLLAMA_FALLBACK_MODEL` is empty by default. The rule-based parser is used only when no model can be reached. A plan with an unknown step or a missing number is refused whole (HTTP 500, "Could not make a safe plan"), never flown in part.
+**Planning.** `qwen2.5-coder:7b` plans (19 of 20 on `checks/planner.py`, the miss being an area given with south and north in one sentence; on the first 18 sentences the vision model got 14 and mistook north for south, so it does not plan). `OLLAMA_FALLBACK_MODEL` is empty by default. The rule-based parser is used only when no model can be reached. A plan with an unknown step or a missing number is refused whole (HTTP 500, "Could not make a safe plan"), never flown in part.
 
 **Ranked search.** A search takes a `target` in words, a `colour`, or both. With a target the drone looks for `any`, or for the colour if it is one the drone knows; then the vision model is asked about each candidate's crop, and the candidates come back likeliest first, each with `"vision":{"verdict":"possible","answer":"no","confidence":0.5752,"likelihood":0.4248}`. `verdict` is `likely` (0.5 or more), `possible` (0.05 to 0.5, or not judged) or `unlikely`; use it rather than `answer`. The limits come from simulator pictures only. A candidate the model could not judge is `unsure`, with an `error`, and stays in the list. The drone does not go to any candidate until one is confirmed.
 
@@ -149,6 +151,7 @@ On connect the server sends `{"type":"CONNECTED","message":"..."}`. `GET /api/dr
 `flightMode` is PX4's mode name (HOLD, TAKEOFF, LAND, RTL, ...). `batteryRemainingPercent` is null until PX4 reports it.
 
 ## Commands (HTTP, JSON; status: verified except `fly-to` with a yaw)
+A field left out, or null, takes its default. Errors are `{"error":"..."}`: 400 for a request that makes no sense, 404 for a picture that is gone, 409 while another mission runs or when one was interrupted, 413 for a body over 100 kB (15 MB for a photo), 502 when the VM or Ollama fails, 500 when a step fails. The backend listens on `PORT` (4000) and takes the PX4 link from `MAVSDK_SYSTEM_ADDRESS` (`udp://:14550`).
 | Endpoint | Body |
 | :-- | :-- |
 | `GET /api/health` | none |
@@ -184,9 +187,9 @@ A car hover returns `{"status":"HOVERING_OVER_CAR","offsetMeters":0.2,"altitude"
 A search returns `{"status":"SEARCH_FINISHED","colour":"red","candidates":[...]}` (or `SEARCH_BLOCKED` with a `reason`) once the sweep ends; it fails with HTTP 500 if the sweep fails or does not end in 240 s. A confirm returns `{"status":"GOING_TO_CANDIDATE",...}` straight away.
 
 ## Agent layer (designed; section 5 of `docs/ARCHITECTURE_AND_SETUP.md`)
-Status of everything in this section: **designed**. Ports are proposed. Nothing here is built, and the endpoints above stay as they are until a phase replaces them.
+Status of everything in this section: **designed**. Ports are proposed. The types and a fake of each piece exist (`contracts.agent`, `contracts.fakes`); nothing else here is built, and the endpoints above stay as they are until a phase replaces them.
 
-**Contracts between components** (components are in section 5.2 of `docs/ARCHITECTURE_AND_SETUP.md`). Each is defined in the paragraphs below, in the `contracts` package as pydantic models, and has a fake on the provider's side.
+**Contracts between components** (components are in section 5.2 of `docs/ARCHITECTURE_AND_SETUP.md`). Each is defined in the paragraphs below, in `contracts.agent` as pydantic models, and has a fake on the provider's side (`contracts.fakes`), except Sensing and Truth, whose fakes are saved frames and folders of later phases. A field the other side does not know is refused.
 | Contract | Between | Defined in |
 | :-- | :-- | :-- |
 | Gateway API | Browser and gateway | "Commands" and "Dashboard, missions and live video" above, plus "Gateway additions" |
@@ -198,7 +201,7 @@ Status of everything in this section: **designed**. Ports are proposed. Nothing 
 | Sensing | Sensing and drone service or supervisor | The ROS 2 topics above, with `/camera/depth` added when phase 13 decides it |
 | Truth and mission folder | Scorer and worlds, scorer and mission manager | "Test truth file", "Mission folder" |
 
-**Gateway additions.** Every endpoint and message above stays. Added: `POST /api/agent/mission` `{"request":"Can you find an opening into this building."}` returns 202 `{"id":4}` (409 while another mission runs, as now); `POST /api/agent/reply` `{"id":4,"text":"2"}`; `GET /api/agent/missions/<id>/report` returns the report with links to its pictures. WebSocket `AGENT_UPDATE` `{"id":4,"request":"...","state":"asking","description":"...","programs":[{"n":1,"state":"done"}],"events":[{"at":0,"kind":"found","note":"..."}],"report":null}`, where `state` is `planning`, `rehearsing`, `flying`, `asking`, `redeciding`, `reporting`, `done`, `failed` or `stopped`, and `ASK` `{"id":4,"question":"...","options":[{"n":1,"label":"...","image":"/api/agent/photos/<id>.jpg"}],"wait_s":120}`. Stop, Land and Return keep their endpoints and meanings (the user's "come home" is Return, and "stop" is Stop; neither goes through the model).
+**Gateway additions.** Every endpoint and message above stays. Added: `POST /api/agent/mission` `{"request":"Can you find an opening into this building."}` returns 202 `{"id":4}` (409 while another mission runs, as now); `POST /api/agent/reply` `{"id":4,"text":"2"}`; `GET /api/agent/missions/<id>/report` returns the report with links to its pictures. WebSocket messages in the same envelope as today (`type`, `data`, `timestamp`), with these `data`: `AGENT_UPDATE` `{"id":4,"request":"...","state":"asking","description":"...","programs":[{"n":1,"state":"done"}],"events":[{"at":0,"kind":"found","note":"..."}],"report":null}`, where `state` is `planning`, `rehearsing`, `flying`, `asking`, `redeciding`, `reporting`, `done`, `failed` or `stopped`, and `ASK` `{"id":4,"question":"...","options":[{"n":1,"label":"...","image":"/api/agent/photos/<id>.jpg"}],"wait_s":120}`. Stop, Land and Return keep their endpoints and meanings (the user's "come home" is Return, and "stop" is Stop; neither goes through the model).
 
 **Frame.** Metres north and east of the takeoff point, and height above it. Latitude and longitude never reach the model or the program.
 
@@ -221,14 +224,14 @@ ask_user(question: str, options: list[Sighting | str] = [], wait_s: int = 120) -
 checkpoint(why: str) -> NoReturn
 done(answer: str, evidence: list[Sighting], not_checked: list[View | str]) -> NoReturn
 ```
-Types: `Point(north, east, up)`, `View(point, aim)`. `Photo(id, taken_at, position, heading, tilt, width, height)` with the JPEG and depth image kept by the runtime. `Sighting(id, label, confidence, north, east, up, size_m, top_m, photo, recess_m, cut_off, seen_from)`; `seen_from` is the bearings and heights it was seen at. `Verdict(answer: "yes" | "no" | "unsure", reason: str)`. `Area(outline: list[Point])`. `State(battery_percent, minutes_left, position, limits)`. `Reply(text, choice: Sighting | str | None)`, with both empty when there was no answer.
+Types: `Point(north, east, up)`, `Heading(degrees)` (0 to 360, clockwise from north), `Tilt(degrees)` (negative looks down), `View(point, aim)` (both points). `Photo(id, taken_at, position, heading, tilt, width, height)` with the JPEG and depth image kept by the runtime. `Sighting(id, label, confidence, north, east, up, size_m, top_m, photo, recess_m, cut_off, seen_from)`; `id` is a number; `seen_from` is a list of `{bearing, height}`. `Verdict(answer: "yes" | "no" | "unsure", reason: str)`. `Area(outline: list[Point])`. `State(battery_percent, minutes_left, position, limits)`. `Reply(text, choice: Sighting | str | None)`, with both empty when there was no answer.
 Errors: `Blocked`, `LimitReached`, `TooDark`, `Lost`, each with a `reason` string. `find` returning `[]` is not an error. `checkpoint` and `done` never return; the mission manager receives them as events.
 
 **Events** to the mission manager, each with the program's state: `found`, `not_found`, `blocked`, `battery_low`, `battery_return`, `surprise`, `user_message`, `limit_used`, `checkpoint`, `done`, `error`. `battery_return`, `limit_used` and `stop` bypass the model.
 
 **Limits file** (VM, read by the supervisor only): `height_min_m`, `height_max_m`, `home_radius_m`, `geofence` (polygon), `speed_mps`, `speed_near_mps`, `near_m`, `obstacle_stop_m`, `battery_reserve_points`, `link_silence_s`, `mission_time_s`. Program and mission budgets (computing 2 s, memory 32 MB, 150 skill calls, 90 s per call, 8 programs, 60 photos, 4 questions, 15 min) are set by the mission manager, not this file.
 
-**Drone service** (VM, proposed TCP 8100, HTTP and JSON): `POST /fly` `{"point":{...},"face":null}`, `POST /move`, `POST /aim` `{"heading":null,"tilt":-5}`, `POST /look` returns `{"photo_id":"...","position":{...},"heading":0,"tilt":-5}` and serves `GET /photos/<id>.jpg` and `GET /photos/<id>/depth.png`; `GET /state`. Every command goes through the supervisor and can answer `{"error":"Blocked"|"LimitReached"|"Lost","reason":"..."}`. The supervisor reports on proposed TCP 8101: `GET /supervisor` `{"state":"clear|blocked|returning","nearest_m":null,"limits":{...},"age_ms":50}`.
+**Drone service** (VM, proposed TCP 8100, HTTP and JSON): `POST /fly` `{"point":{...},"face":null}`, `POST /move` `{"forward":0,"right":0,"up":0}`, `POST /aim` `{"heading":null,"tilt":-5}`, `POST /look` returns `{"photo_id":"...","position":{...},"heading":0,"tilt":-5}` and serves `GET /photos/<id>.jpg` and `GET /photos/<id>/depth.png`; `GET /state`. Every command goes through the supervisor and can answer `{"error":"Blocked"|"LimitReached"|"Lost","reason":"..."}`. The supervisor reports on proposed TCP 8101: `GET /supervisor` `{"state":"clear|blocked|returning","nearest_m":null,"limits":{...},"age_ms":50}`.
 
 **Model interface** (three calls, one file): `decide(summary) -> {"description": str, "program": str}` (plain text, program not inside JSON); `see(image, question, schema) -> JSON matching schema` (boxes for `find`, `{"answer","reason"}` for `judge`); `write(record) -> str`.
 
