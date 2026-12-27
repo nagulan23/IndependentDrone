@@ -88,8 +88,17 @@ export async function planWith(model, prompt) {
   } catch {
     throw new BadPlan('the answer is not JSON');
   }
-  return checkPlan(parsed.actions);
+  const actions = checkPlan(parsed.actions);
+  for (const { tool, args } of actions) if (tool === 'searchArea') args.area = inOrder(args.area);
+  return actions;
 }
+
+/** "12 to 30 m south" comes back as -12 to -30: the right area with its ends swapped. */
+const inOrder = (a) => ({
+  ...a,
+  north_min: Math.min(a.north_min, a.north_max), north_max: Math.max(a.north_min, a.north_max),
+  east_min: Math.min(a.east_min, a.east_max), east_max: Math.max(a.east_min, a.east_max),
+});
 
 export async function parseNaturalLanguageCommand(userPrompt) {
   let badPlan = null;

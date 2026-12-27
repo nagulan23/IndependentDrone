@@ -9,7 +9,7 @@
 |  +------------------------------+       +--------------------------------------+  |
 |  | React Frontend Dashboard     |       | Node.js Cloud Backend (The Brain)    |  |
 |  | - Port 3000                  |       | - Port 4000 (HTTP/WS)               |  |
-|  | - Dashboard (not built yet)  |       | - MAVLink ground station (UDP 14550)|  |
+|  | - Commands, video, results   |       | - MAVLink ground station (UDP 14550)|  |
 |  +--------------+---------------+       +------------------+-------------------+  |
 |                 ^                                          |                      |
 |                 | WebSockets / WebRTC                      | MAVLink (UDP), HTTP  |
@@ -46,13 +46,16 @@ Plans are data, not code: a sequence of steps, later with handlers for events (f
 ### Design decisions
 | Topic | Decision | Why |
 | :-- | :-- | :-- |
-| Models | Ollama on the Mac: `qwen2.5-coder:7b` plans, `qwen2.5vl:7b` looks at pictures | Free per call and the pictures stay on the Mac. The vision model planned 14 of 18 test sentences right against 18 of 18 for the coder, so it does not plan |
+| Models | Ollama on the Mac: `qwen2.5-coder:7b` plans, `qwen3-vl:8b-instruct` looks at pictures | Free per call and the pictures stay on the Mac. The vision model planned 14 of 18 test sentences right against 18 of 18 for the coder, so it does not plan |
 | Fallback | The rule-based parser runs only when no model can be reached; a plan the models make but cannot make safe (unknown step, missing number) is refused whole | Flying half a plan is worse than not flying |
 | Ranking | By the likelihood the vision model gives to yes, in three bands (`likely`, `possible`, `unlikely`) | The model is cautious about simple shapes, but a wrong description scores near zero. A number the model writes about itself means little |
 | What the drone detects | `any`: whatever stands out from the ground's colour, when the target has no colour the drone knows | A colour filter would hide the wrong answers from the vision model |
 | What the model sees | A clean crop around the candidate, from the sighting that shows it from about 45 degrees | Several things can be in one frame, and a van from straight above is only a white rectangle |
 | Test objects | Boxes, cylinders and ellipsoids built by script (`simulation/phase5_objects.sh`) | No downloads or licences, and the simulated lidar sees only those shapes |
 | Cameras in the VM | Ogre 1 on the VM desktop, not Ogre 2 | Ogre 2 hangs headless and used 8.5 GB; this is also why the lidar is computed, not rendered |
+| Live video | WebRTC with aiortc, straight from a node on the drone's computer to the browser; the backend only passes on the set-up messages | `Documents/` asks for WebRTC. Sending the video through Node.js would add a second encoder on the Mac, which has no memory to spare |
+| Stopping | Stop, Land and Return end the mission in the backend and the sweep on the drone, and are never refused | A sweep is flown by the drone itself and would send its next waypoint over a landing |
+| Dashboard | Shows only what the backend sent, and a dash when there is nothing; a candidate is flown to only when a person presses its button | A number that looks live but is not is worse than none |
 | Companion commands | Published on `/fmu/in/vehicle_command_v1` | The unversioned topic silently goes nowhere |
 
 ## 2. Complete Step-by-Step UTM VM Setup Guide (M3 Mac / Apple Silicon)
@@ -263,7 +266,7 @@ The Companion Computer inside the VM listens to PX4 uORB topics via Micro-XRCE-D
 1. **Ensure Ollama is running on your Mac Host, with the planning and the vision model:**
    ```bash
    ollama pull qwen2.5-coder:7b
-   ollama pull qwen2.5vl:7b
+   ollama pull qwen3-vl:8b-instruct
    ```
 
 2. **Start the Cloud Orchestration Backend on your Mac Host:**
@@ -280,6 +283,20 @@ The Companion Computer inside the VM listens to PX4 uORB topics via Micro-XRCE-D
      -d '{"prompt": "Take off to 10 meters and measure the tree height"}'
    ```
 
+
+### Step 9: Dashboard
+
+1. **On the VM, once:** install the live video library (about 130 MB in `~/drone_video_libs`, no `sudo`):
+   ```bash
+   simulation/phase6_build.sh
+   ```
+2. **On the Mac, with the backend from Step 8 running:**
+   ```bash
+   cd /Users/nags/Documents/GitHub/IndependentDrone/frontend
+   npm install
+   npm run dev
+   ```
+3. Open http://localhost:3000. Live video needs the camera simulation (`CAMERA=1`). If macOS asks whether the browser may find devices on the local network, allow it: the video comes straight from the VM. To change it later: System Settings, Privacy & Security, Local Network.
 
 ---
 

@@ -4,13 +4,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export class CompanionClient {
   constructor(
     baseUrl = 'http://192.168.64.3:8090',
-    { padUrl = 'http://192.168.64.3:8091', carUrl = 'http://192.168.64.3:8092', guardUrl = 'http://192.168.64.3:8093', searchUrl = 'http://192.168.64.3:8094', maxAgeMs = 3000, pollMs = 250 } = {},
+    { padUrl = 'http://192.168.64.3:8091', carUrl = 'http://192.168.64.3:8092', guardUrl = 'http://192.168.64.3:8093', searchUrl = 'http://192.168.64.3:8094', videoUrl = 'http://192.168.64.3:8095', maxAgeMs = 3000, pollMs = 250 } = {},
   ) {
     this.baseUrl = baseUrl;
     this.padUrl = padUrl;
     this.carUrl = carUrl;
     this.guardUrl = guardUrl;
     this.searchUrl = searchUrl;
+    this.videoUrl = videoUrl;
     this.maxAgeMs = maxAgeMs;
     this.pollMs = pollMs;
   }
@@ -44,6 +45,17 @@ export class CompanionClient {
 
   startSearch(params) { return this._post(this.searchUrl, '/search/start', params); }
   stopSearch() { return this._post(this.searchUrl, '/search/stop'); }
+
+  /** End a sweep, if one is being flown, without the hover it normally ends in. True if there was one. */
+  async endSweep() {
+    if ((await this.searchStatus()).state !== 'searching') return false;
+    await this._post(this.searchUrl, '/search/stop', { hold: false });
+    return true;
+  }
+
+  /** Hand the browser's WebRTC offer to the drone's video node; resolves with its answer. */
+  videoOffer(offer) { return this._post(this.videoUrl, '/video/offer', offer); }
+
   searchStatus() { return this._get(this.searchUrl, '/search'); }
   async searchCandidates() { return (await this._get(this.searchUrl, '/candidates')).candidates; }
 

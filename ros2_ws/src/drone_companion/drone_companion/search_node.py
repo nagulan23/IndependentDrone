@@ -18,7 +18,7 @@ from cv_bridge import CvBridge
 import rclpy
 from px4_msgs.msg import VehicleCommand, VehicleGlobalPosition
 from rclpy.node import Node
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import QoSProfile, qos_profile_sensor_data
 from sensor_msgs.msg import CameraInfo, Image
 from std_msgs.msg import String
 
@@ -39,6 +39,9 @@ OBLIQUE_MIN_LOOK_DOWN = 0.14    # at least about 8 degrees below the horizon
 OBLIQUE_MAX_RANGE_M = 18.0      # farther than this a position is only a rough guess
 ANY_MERGE_M = 3.0      # 'any' also finds big things such as vans, whose middle is less exact
 AREA_MARGIN_M = 2.0    # 'any' would otherwise report everything around the area too
+# Reliable, not best effort: best effort lost 7 of 10 pictures on the VM (each is about 1 MB, and
+# one lost packet loses it), so a sweep with the live video on could pass a van unseen.
+PICTURES = QoSProfile(depth=1)
 LOOKS = ('down', 'forward', 'wiper')
 
 
@@ -154,12 +157,13 @@ class SearchNode(Node):
             self.leg_started = time.monotonic()
         self.get_logger().info(f'Search for {colour}: {len(self.waypoints)} waypoints at {altitude} m')
 
-    def stop(self):
+    def stop(self, hold=True):
+        """End the sweep. With hold=False the ground is about to fly the drone itself."""
         with self.lock:
             if self.state == 'searching':
                 self.state, self.reason = 'stopped', 'stopped by the ground'
         here = self.here()
-        if here and self.datum:
+        if hold and here and self.datum:
             self.fly_to(*here, self.pose.height() or 0.0)
 
     # --- flying ---------------------------------------------------------------------------
@@ -185,7 +189,7 @@ class SearchNode(Node):
     def listen(self, on):
         if on and self.image_sub is None:
             self.image_sub = self.create_subscription(
-                Image, '/camera/image_raw', self.on_image, qos_profile_sensor_data)
+                Image, '/camera/image_raw', self.on_image, PICTURES)
         elif not on and self.image_sub is not None:
             self.destroy_subscription(self.image_sub)
             self.image_sub = None
@@ -340,7 +344,7 @@ class SearchNode(Node):
                     if self.path == '/search/start':
                         node.start(params)
                     elif self.path == '/search/stop':
-                        node.stop()
+                        node.stop(hold=params.get('hold', True) is not False)
                     else:
                         return self.reply(404, {'error': 'not found'})
                     self.reply(200, node.status())

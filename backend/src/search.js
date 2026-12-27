@@ -9,18 +9,19 @@ const DRONE_COLOURS = ['red', 'orange', 'yellow', 'green', 'blue'];
 
 export async function searchArea({
   drone, companion, ask, target, colour, area, altitude = 6, look = 'down', pitchDeg = 35, timeoutMs = 240000,
-  pollMs = 1000, log = console.log,
+  pollMs = 1000, settleMs = 2500, log = console.log, onProgress = () => {},
 }) {
   if (!['down', 'forward', 'wiper'].includes(look)) throw new Error('look must be down, forward or wiper');
   if (!colour && !target) throw new Error('Say what to look for: a target in words, a colour, or both');
   // With a description the drone reports everything that stands out and the vision model
   // decides. A colour narrows that down only when the drone's detector knows it.
   if (target && !DRONE_COLOURS.includes(colour)) colour = 'any';
+  onProgress({ phase: 'preparing' });
   await drone.waitForClimb();
   // Looking down finds small things on open ground and gives exact positions. A forward tilt
   // sees the sides of upright things far away; the wiper swings it left and right as well.
   await drone.pointGimbal(look === 'down' ? -90 : -pitchDeg, 0);
-  await sleep(2500);
+  await sleep(settleMs);
   await companion.startSearch({ colour, area, altitude, look, pitch_deg: pitchDeg });
   const end = Date.now() + timeoutMs;
   let status;
@@ -30,6 +31,7 @@ export async function searchArea({
     await sleep(pollMs);
     status = await companion.searchStatus();
     if (status.state !== 'searching') break;
+    onProgress({ phase: 'sweeping', waypoint: status.waypoint, waypoints: status.waypoints, seen: status.candidates });
     if (look === 'wiper' && Date.now() >= nextSwing) {
       swing += 1;
       nextSwing = Date.now() + 4000;
@@ -44,7 +46,7 @@ export async function searchArea({
   log(`[search] ${status.state}: ${candidates.length} candidate(s) for ${target || colour}`);
   const blocked = status.state === 'blocked';
   if (status.state === 'failed') throw new Error(`Search failed: ${status.reason}`);
-  if (target) candidates = await rankCandidates({ companion, ask, target, candidates, log });
+  if (target) candidates = await rankCandidates({ companion, ask, target, candidates, log, onProgress });
   return { status: blocked ? 'SEARCH_BLOCKED' : status.state === 'stopped' ? 'SEARCH_STOPPED' : 'SEARCH_FINISHED',
     reason: status.reason, ...(target && { target }), colour, look, candidates };
 }
@@ -56,8 +58,12 @@ const LIKELY = 0.5;
 const POSSIBLE = 0.05;
 
 /** Ask the vision model about each candidate's picture and put the likeliest first. */
-export async function rankCandidates({ companion, ask, target, candidates, log = console.log }) {
+export async function rankCandidates({ companion, ask, target, candidates, log = console.log, onProgress = () => {} }) {
   const judged = [];
+  const report = () => onProgress({
+    phase: 'judging', judged: judged.length, total: candidates.length, candidates: [...judged, ...candidates.slice(judged.length)],
+  });
+  report();
   for (const candidate of candidates) { // one at a time: the Mac holds one model
     let vision;
     try {
@@ -73,6 +79,7 @@ export async function rankCandidates({ companion, ask, target, candidates, log =
     }
     log(`[search] candidate ${candidate.id}: ${target}? ${vision.verdict} (${vision.likelihood})${vision.error ? ` ${vision.error}` : ''}`);
     judged.push({ ...candidate, vision });
+    report();
   }
   // One that could not be judged goes before the clear noes, so nobody overlooks it.
   const order = ({ vision }) => (vision.answer === 'unsure' ? POSSIBLE : vision.likelihood);

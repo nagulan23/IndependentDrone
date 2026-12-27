@@ -19,6 +19,8 @@ export const CASES = [
   { say: `Find the white van. Search ${AREA_WORDS} at 8 metres.`, expect: [['searchArea', { target: 'white van', area: AREA, altitude: 8 }]] },
   { say: `Is there a person in ${AREA_WORDS}? Fly at 7 m.`, expect: [['searchArea', { target: 'person', area: AREA, altitude: 7 }]] },
   { say: 'Look for a blue toy car 10 to 20 m north and 0 to 12 m east', expect: [['searchArea', { target: 'toy car', colour: 'blue', area: { north_min: 10, north_max: 20, east_min: 0, east_max: 12 } }]] },
+  { say: 'Search the area from 25 m south to 5 m south and from 10 m west to 10 m east for something red at 8 meters.', expect: [['searchArea', { colour: 'red', area: { north_min: -25, north_max: -5, east_min: -10, east_max: 10 }, altitude: 8 }]] },
+  { say: 'Look for a person 12 to 30 m south and 4 to 20 m west', expect: [['searchArea', { target: 'person', area: { north_min: -30, north_max: -12, east_min: -20, east_max: -4 } }]] },
   { say: 'Take off to 6 metres, land on the marker', expect: [['takeoff', { altitude: 6 }], ['landOnPad', {}]] },
   { say: 'What is the weather like today?', expect: [] },
   { say: 'Order me a pizza', expect: [] },

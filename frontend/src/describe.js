@@ -1,0 +1,78 @@
+// Turns the backend's steps, results and numbers into words for the operator. No React in here.
+const metres = (v, digits = 1) => `${Number(v).toFixed(digits)} m`;
+
+export const NONE = '–';
+
+/** A telemetry number, or a dash when it is unknown or the drone is not connected. */
+export function reading(value, digits, unit = '') {
+  return typeof value === 'number' && Number.isFinite(value) ? `${value.toFixed(digits).replace(/^-(0\.?0*)$/, '$1')}${unit}` : NONE;
+}
+
+/** The area as the planner understood it, so a person can see when it misread the command. */
+export function area({ north_min: south, north_max: north, east_min: west, east_max: east }) {
+  const span = (from, to, plus, minus) => {
+    if (from >= 0) return `${from} to ${to} m ${plus}`;
+    if (to <= 0) return `${-to} to ${-from} m ${minus}`;
+    return `${-from} m ${minus} to ${to} m ${plus}`;
+  };
+  return `${span(south, north, 'north', 'south')} and ${span(west, east, 'east', 'west')}`;
+}
+
+export function stepTitle({ tool, args = {} }) {
+  switch (tool) {
+    case 'takeoff': return `Take off to ${metres(args.altitude ?? 5, 0)}`;
+    case 'land': return 'Land here';
+    case 'flyTo': return `Fly to ${reading(args.latitude, 5)}, ${reading(args.longitude, 5)}`;
+    case 'returnToLaunch': return 'Return to launch';
+    case 'searchArea': return `Search for ${args.target || args.colour}${args.area ? `, ${area(args.area)}` : ''}`;
+    case 'hoverOverCar': return args.followSeconds ? `Follow the red car for ${args.followSeconds} s` : 'Hover over the red car';
+    case 'landOnPad': return 'Land on the pad';
+    case 'measureTarget': return `Measure the ${args.target_object || 'tree'}`;
+    case 'goToCandidate': return `Hover above candidate ${args.id}`;
+    default: return tool;
+  }
+}
+
+const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** One line on how a step is going or how it ended; empty when there is nothing to add. */
+export function stepDetail({ state, progress, result }) {
+  if (result) {
+    switch (result.status) {
+      case 'TAKEOFF_INITIATED': return `Climbing to ${metres(result.altitude, 0)}`;
+      case 'TARGET_MEASURED': return `${metres(result.estimatedHeightMeters)} tall, ${metres(result.distanceMeters)} away`;
+      case 'HOVERING_OVER_CAR': return `${metres(result.offsetMeters)} from the car's centre`;
+      case 'SEARCH_FINISHED': return `Found ${count(result.candidates.length, 'candidate')}`;
+      case 'SEARCH_BLOCKED':
+      case 'SEARCH_STOPPED': return `Ended early: ${result.reason}. Found ${count(result.candidates.length, 'candidate')}`;
+      default: return '';
+    }
+  }
+  if (state !== 'running' || !progress) return '';
+  if (progress.phase === 'preparing') return 'Climbing and pointing the camera';
+  if (progress.phase === 'sweeping') return `Leg ${progress.waypoint} of ${progress.waypoints}, ${count(progress.seen ?? 0, 'thing')} seen so far`;
+  if (progress.phase === 'judging') return `Looking at picture ${Math.min(progress.judged + 1, progress.total)} of ${progress.total}`;
+  return '';
+}
+
+/** The vision model's opinion of a candidate. `tone` picks the colour. */
+export function verdict(candidate, state) {
+  const { vision } = candidate;
+  if (!vision) return { label: state === 'judging' ? 'Waiting for the vision model' : 'Not judged', tone: 'none', percent: null };
+  if (vision.error) return { label: 'Could not be judged', tone: 'possible', percent: null };
+  const label = { likely: 'Likely', possible: 'Possible', unlikely: 'Unlikely' }[vision.verdict];
+  const percent = vision.likelihood * 100;
+  return { label, tone: vision.verdict, percent: percent > 0 && percent < 1 ? 'under 1%' : `${Math.round(percent)}%` };
+}
+
+/** Where a thing is, in words: metres from the launch point. */
+export function place({ north_meters: north, east_meters: east }) {
+  return `${metres(Math.abs(north), 0)} ${north < 0 ? 'south' : 'north'}, ${metres(Math.abs(east), 0)} ${east < 0 ? 'west' : 'east'}`;
+}
+
+export function guardText(guard) {
+  if (!guard) return NONE;
+  if (guard.state === 'clear') return 'Clear';
+  if (guard.state === 'blocked') return guard.blocked ? `Stopped, ${metres(guard.blocked.obstacle_meters)} ahead` : 'Stopped';
+  return 'No lidar';
+}

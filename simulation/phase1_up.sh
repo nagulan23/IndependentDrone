@@ -58,6 +58,11 @@ start_camera_sim() {
   start search "PYTHONNOUSERSITE=1 exec ros2 run drone_companion search_node"
   start sim_lidar "PYTHONNOUSERSITE=1 exec ros2 run drone_companion sim_lidar_node"
   start obstacle_guard "PYTHONNOUSERSITE=1 exec ros2 run drone_companion obstacle_guard_node"
+  if [ -f "$VIDEO_LIBS/.installed" ]; then
+    start video "PYTHONNOUSERSITE=1 PYTHONPATH='$VIDEO_LIBS':\\\$PYTHONPATH exec ros2 run drone_companion video_node"
+  else
+    echo "[phase1] No live video: run simulation/phase6_build.sh once to add it"
+  fi
 }
 
 start xrce_agent "exec MicroXRCEAgent udp4 -p 8888"

@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
-    "test": "node --test src/companion.test.js src/mavsdk.test.js src/chase.test.js src/search.test.js src/vision.test.js",
+    "test": "node --test src/companion.test.js src/mavsdk.test.js src/chase.test.js src/search.test.js src/vision.test.js src/mission.test.js",
     "test:drone": "node src/test_drone.js",
     "eval:planner": "node src/eval_planner.js"
   },

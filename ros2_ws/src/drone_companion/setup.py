@@ -20,6 +20,7 @@ setup(
         'console_scripts': [
             'tree_measurement_node = drone_companion.tree_measurement_node:main',
             'car_tracker_node = drone_companion.car_tracker_node:main',
+            'video_node = drone_companion.video_node:main',
             'search_node = drone_companion.search_node:main',
             'sim_lidar_node = drone_companion.sim_lidar_node:main',
             'obstacle_guard_node = drone_companion.obstacle_guard_node:main',

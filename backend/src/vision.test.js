@@ -50,12 +50,15 @@ test('a box is kept inside the photo, and nonsense is no box', () => {
   const size = { width: 640, height: 480 };
   assert.deepEqual(modelSize(size), { width: 1036, height: 784 });
   assert.deepEqual(readBox('{"bbox_2d":[518,392,2000,588]}', size), { x: 320, y: 240, width: 320, height: 120 });
+  assert.deepEqual(readBox('{"bbox_2d":[447,479,646,700]}', { width: 640, height: 480 }, true), { x: 286, y: 230, width: 127, height: 106 });
   for (const bad of ['', '{}', '{"bbox_2d":[5,5,5,5]}', '{"bbox_2d":[9,9,1,1]}', '{"bbox_2d":["a",1,2,3]}']) {
     assert.equal(readBox(bad, size), null, bad);
   }
 });
 
 test('asks for a box only after a yes', async (t) => {
+  process.env.VISION_MODEL = 'qwen2.5vl:7b'; // this model's boxes are in pixels, the default's are on a 0 to 1000 grid
+  t.after(() => { delete process.env.VISION_MODEL; });
   let word = 'No';
   const seen = await fakeOllama(t, (r) => (r.format
     ? { message: { content: '{"bbox_2d":[0,0,518,392]}' } }
@@ -95,4 +98,9 @@ test('no model at all falls back to the rules', async (t) => {
 test('an unusable plan is an error, not a guess by the rules', async (t) => {
   await fakeOllama(t, () => says([{ tool: 'takeoff', args: {} }, { tool: 'searchArea', args: { target: 'van' } }]));
   await assert.rejects(parseNaturalLanguageCommand('Take off and find the van'), /safe plan/);
+});
+
+test('an area given from its far end is put in order', async (t) => {
+  await fakeOllama(t, () => says([{ tool: 'searchArea', args: { target: 'van', area: { north_min: -12, north_max: -30, east_min: -4, east_max: 9 } } }]));
+  assert.deepEqual((await parseNaturalLanguageCommand('Look for a van'))[0].args.area, { north_min: -30, north_max: -12, east_min: -4, east_max: 9 });
 });
