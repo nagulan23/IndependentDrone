@@ -27,6 +27,7 @@ setup(
             'landing_pad_node = drone_companion.landing_pad_node:main',
             'odometry_subscriber = drone_companion.odometry_subscriber:main',
             'odometry_check = drone_companion.odometry_check:main',
+            'picture_check = drone_companion.picture_check:main',
             'flight_check = drone_companion.flight_check:main',
         ],
     },

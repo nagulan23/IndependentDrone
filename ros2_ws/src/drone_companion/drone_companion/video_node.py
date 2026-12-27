@@ -18,16 +18,14 @@ from av import VideoFrame
 from cv_bridge import CvBridge
 import rclpy
 from rclpy.node import Node
-from rclpy.qos import QoSProfile
 from sensor_msgs.msg import Image
+
+from drone_companion.pictures import PICTURES
 
 CAMERAS = {'gimbal': '/camera/image_raw', 'down': '/down_camera/image_raw'}
 CLOCK = 90000        # RTP video clock
 MAX_VIEWERS = 2      # each viewer costs an encoder
 ANSWER_TIMEOUT_S = 10
-# Reliable, not best effort: a picture is about a megabyte in many packets, and losing one packet
-# loses the picture. Measured on the VM: 9.5 pictures a second against 3.0.
-PICTURES = QoSProfile(depth=1)
 CONNECT_TIMEOUT_S = 20
 # Browser and drone share a network. Without this aiortc would ask Google's server for our address.
 LOCAL_ONLY = RTCConfiguration(iceServers=[])

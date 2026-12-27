@@ -11,13 +11,13 @@ import cv2
 from cv_bridge import CvBridge
 import rclpy
 from rclpy.node import Node
-from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import CameraInfo, Image
 from std_msgs.msg import String
 
 from drone_companion.altitude import VehiclePose
 from drone_companion.car_detection import (
     detect_car, gimbal_to_centre, ground_offset, ray_to, yaw_of)
+from drone_companion.pictures import PICTURES
 from drone_companion.snapshot_server import SnapshotServer
 
 RECENT = 5
@@ -40,7 +40,7 @@ class CarTrackerNode(Node):
         self.server = SnapshotServer('car', port)
         self.create_subscription(CameraInfo, '/camera/camera_info', self.on_camera_info, 10)
         self.create_subscription(
-            Image, '/camera/image_raw', self.on_image, qos_profile_sensor_data)
+            Image, '/camera/image_raw', self.on_image, PICTURES)
         self.result_pub = self.create_publisher(String, '/companion/car', 10)
         self.get_logger().info('Car tracker node started')
 
