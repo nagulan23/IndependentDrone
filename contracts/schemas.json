@@ -1,0 +1,2457 @@
+{
+ "$defs": {
+  "Action": {
+   "description": "One step of a plan: a tool and its arguments.",
+   "properties": {
+    "args": {
+     "additionalProperties": true,
+     "default": {},
+     "title": "Args",
+     "type": "object"
+    },
+    "tool": {
+     "title": "Tool",
+     "type": "string"
+    }
+   },
+   "required": [
+    "tool"
+   ],
+   "title": "Action",
+   "type": "object"
+  },
+  "AgentMission": {
+   "additionalProperties": false,
+   "description": "The body of AGENT_UPDATE.",
+   "properties": {
+    "description": {
+     "default": "",
+     "title": "Description",
+     "type": "string"
+    },
+    "events": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/Event"
+     },
+     "title": "Events",
+     "type": "array"
+    },
+    "id": {
+     "title": "Id",
+     "type": "integer"
+    },
+    "programs": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/ProgramRun"
+     },
+     "title": "Programs",
+     "type": "array"
+    },
+    "report": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Report"
+    },
+    "request": {
+     "title": "Request",
+     "type": "string"
+    },
+    "state": {
+     "enum": [
+      "planning",
+      "rehearsing",
+      "flying",
+      "asking",
+      "redeciding",
+      "reporting",
+      "done",
+      "failed",
+      "stopped"
+     ],
+     "title": "State",
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "request",
+    "state"
+   ],
+   "title": "AgentMission",
+   "type": "object"
+  },
+  "AgentUpdate": {
+   "additionalProperties": false,
+   "properties": {
+    "data": {
+     "$ref": "#/$defs/AgentMission"
+    },
+    "timestamp": {
+     "title": "Timestamp",
+     "type": "integer"
+    },
+    "type": {
+     "const": "AGENT_UPDATE",
+     "default": "AGENT_UPDATE",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "data",
+    "timestamp"
+   ],
+   "title": "AgentUpdate",
+   "type": "object"
+  },
+  "AimAt": {
+   "additionalProperties": false,
+   "description": "Null leaves that axis as it is.",
+   "properties": {
+    "heading": {
+     "anyOf": [
+      {
+       "exclusiveMaximum": 360,
+       "minimum": 0,
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Heading"
+    },
+    "tilt": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Tilt"
+    }
+   },
+   "title": "AimAt",
+   "type": "object"
+  },
+  "Area": {
+   "additionalProperties": false,
+   "properties": {
+    "outline": {
+     "items": {
+      "$ref": "#/$defs/Point"
+     },
+     "minItems": 3,
+     "title": "Outline",
+     "type": "array"
+    }
+   },
+   "required": [
+    "outline"
+   ],
+   "title": "Area",
+   "type": "object"
+  },
+  "Ask": {
+   "additionalProperties": false,
+   "properties": {
+    "data": {
+     "$ref": "#/$defs/Question"
+    },
+    "timestamp": {
+     "title": "Timestamp",
+     "type": "integer"
+    },
+    "type": {
+     "const": "ASK",
+     "default": "ASK",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "data",
+    "timestamp"
+   ],
+   "title": "Ask",
+   "type": "object"
+  },
+  "AskAnswer": {
+   "properties": {
+    "answer": {
+     "enum": [
+      "yes",
+      "no",
+      "unsure"
+     ],
+     "title": "Answer",
+     "type": "string"
+    },
+    "box": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Box"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "confidence": {
+     "title": "Confidence",
+     "type": "number"
+    },
+    "likelihood": {
+     "title": "Likelihood",
+     "type": "number"
+    },
+    "model": {
+     "title": "Model",
+     "type": "string"
+    }
+   },
+   "required": [
+    "answer",
+    "confidence",
+    "likelihood",
+    "model"
+   ],
+   "title": "AskAnswer",
+   "type": "object"
+  },
+  "AskRequest": {
+   "properties": {
+    "box": {
+     "default": true,
+     "title": "Box",
+     "type": "boolean"
+    },
+    "image": {
+     "title": "Image",
+     "type": "string"
+    },
+    "question": {
+     "title": "Question",
+     "type": "string"
+    }
+   },
+   "required": [
+    "image",
+    "question"
+   ],
+   "title": "AskRequest",
+   "type": "object"
+  },
+  "Box": {
+   "properties": {
+    "height": {
+     "title": "Height",
+     "type": "integer"
+    },
+    "width": {
+     "title": "Width",
+     "type": "integer"
+    },
+    "x": {
+     "title": "X",
+     "type": "integer"
+    },
+    "y": {
+     "title": "Y",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "x",
+    "y",
+    "width",
+    "height"
+   ],
+   "title": "Box",
+   "type": "object"
+  },
+  "Budgets": {
+   "additionalProperties": false,
+   "description": "What one program or mission may use up; set by the mission manager.",
+   "properties": {
+    "flight_time_s": {
+     "default": 900,
+     "title": "Flight Time S",
+     "type": "number"
+    },
+    "photos": {
+     "default": 60,
+     "title": "Photos",
+     "type": "integer"
+    },
+    "program_compute_s": {
+     "default": 2,
+     "title": "Program Compute S",
+     "type": "number"
+    },
+    "program_memory_mb": {
+     "default": 32,
+     "title": "Program Memory Mb",
+     "type": "integer"
+    },
+    "programs": {
+     "default": 8,
+     "title": "Programs",
+     "type": "integer"
+    },
+    "questions": {
+     "default": 4,
+     "title": "Questions",
+     "type": "integer"
+    },
+    "skill_call_s": {
+     "default": 90,
+     "title": "Skill Call S",
+     "type": "number"
+    },
+    "skill_calls": {
+     "default": 150,
+     "title": "Skill Calls",
+     "type": "integer"
+    }
+   },
+   "title": "Budgets",
+   "type": "object"
+  },
+  "Candidate": {
+   "description": "Something a sweep found. `vision` is there once the vision model has looked at it.",
+   "properties": {
+    "crop": {
+     "title": "Crop",
+     "type": "string"
+    },
+    "east_meters": {
+     "title": "East Meters",
+     "type": "number"
+    },
+    "frame": {
+     "title": "Frame",
+     "type": "string"
+    },
+    "id": {
+     "title": "Id",
+     "type": "integer"
+    },
+    "latitude": {
+     "title": "Latitude",
+     "type": "number"
+    },
+    "longitude": {
+     "title": "Longitude",
+     "type": "number"
+    },
+    "north_meters": {
+     "title": "North Meters",
+     "type": "number"
+    },
+    "sightings": {
+     "title": "Sightings",
+     "type": "integer"
+    },
+    "vision": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Judgement"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "required": [
+    "id",
+    "north_meters",
+    "east_meters",
+    "latitude",
+    "longitude",
+    "sightings",
+    "frame",
+    "crop"
+   ],
+   "title": "Candidate",
+   "type": "object"
+  },
+  "Candidates": {
+   "properties": {
+    "candidates": {
+     "items": {
+      "$ref": "#/$defs/Candidate"
+     },
+     "title": "Candidates",
+     "type": "array"
+    }
+   },
+   "required": [
+    "candidates"
+   ],
+   "title": "Candidates",
+   "type": "object"
+  },
+  "Car": {
+   "additionalProperties": true,
+   "properties": {
+    "age_ms": {
+     "title": "Age Ms",
+     "type": "integer"
+    },
+    "detected": {
+     "title": "Detected",
+     "type": "boolean"
+    },
+    "distance_meters": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Distance Meters"
+    },
+    "east_meters": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "East Meters"
+    },
+    "gimbal_pitch_degrees": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Gimbal Pitch Degrees"
+    },
+    "gimbal_yaw_degrees": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Gimbal Yaw Degrees"
+    },
+    "north_meters": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "North Meters"
+    },
+    "reason": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Reason"
+    },
+    "stable": {
+     "default": false,
+     "title": "Stable",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "age_ms",
+    "detected"
+   ],
+   "title": "Car",
+   "type": "object"
+  },
+  "ConfirmRequest": {
+   "properties": {
+    "altitude": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Altitude"
+    },
+    "id": {
+     "title": "Id",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "id"
+   ],
+   "title": "ConfirmRequest",
+   "type": "object"
+  },
+  "ConnectRequest": {
+   "properties": {
+    "timeoutMs": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Timeoutms"
+    }
+   },
+   "title": "ConnectRequest",
+   "type": "object"
+  },
+  "Connected": {
+   "properties": {
+    "message": {
+     "title": "Message",
+     "type": "string"
+    },
+    "type": {
+     "const": "CONNECTED",
+     "default": "CONNECTED",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "message"
+   ],
+   "title": "Connected",
+   "type": "object"
+  },
+  "Decision": {
+   "additionalProperties": false,
+   "properties": {
+    "description": {
+     "title": "Description",
+     "type": "string"
+    },
+    "program": {
+     "title": "Program",
+     "type": "string"
+    }
+   },
+   "required": [
+    "description",
+    "program"
+   ],
+   "title": "Decision",
+   "type": "object"
+  },
+  "DispatchAnswer": {
+   "properties": {
+    "actions": {
+     "items": {
+      "$ref": "#/$defs/Action"
+     },
+     "title": "Actions",
+     "type": "array"
+    },
+    "message": {
+     "title": "Message",
+     "type": "string"
+    },
+    "prompt": {
+     "title": "Prompt",
+     "type": "string"
+    },
+    "results": {
+     "items": {},
+     "title": "Results",
+     "type": "array"
+    },
+    "success": {
+     "title": "Success",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "success",
+    "message",
+    "prompt",
+    "actions",
+    "results"
+   ],
+   "title": "DispatchAnswer",
+   "type": "object"
+  },
+  "DispatchRequest": {
+   "properties": {
+    "prompt": {
+     "title": "Prompt",
+     "type": "string"
+    }
+   },
+   "required": [
+    "prompt"
+   ],
+   "title": "DispatchRequest",
+   "type": "object"
+  },
+  "Error": {
+   "properties": {
+    "error": {
+     "title": "Error",
+     "type": "string"
+    }
+   },
+   "required": [
+    "error"
+   ],
+   "title": "Error",
+   "type": "object"
+  },
+  "Event": {
+   "additionalProperties": false,
+   "properties": {
+    "at": {
+     "title": "At",
+     "type": "integer"
+    },
+    "kind": {
+     "enum": [
+      "found",
+      "not_found",
+      "blocked",
+      "battery_low",
+      "battery_return",
+      "surprise",
+      "user_message",
+      "limit_used",
+      "checkpoint",
+      "done",
+      "error"
+     ],
+     "title": "Kind",
+     "type": "string"
+    },
+    "note": {
+     "title": "Note",
+     "type": "string"
+    }
+   },
+   "required": [
+    "at",
+    "kind",
+    "note"
+   ],
+   "title": "Event",
+   "type": "object"
+  },
+  "Fly": {
+   "additionalProperties": false,
+   "properties": {
+    "face": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Point"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "point": {
+     "$ref": "#/$defs/Point"
+    }
+   },
+   "required": [
+    "point"
+   ],
+   "title": "Fly",
+   "type": "object"
+  },
+  "FlyToRequest": {
+   "properties": {
+    "altitude": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Altitude"
+    },
+    "latitude": {
+     "title": "Latitude",
+     "type": "number"
+    },
+    "longitude": {
+     "title": "Longitude",
+     "type": "number"
+    },
+    "yaw": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Yaw"
+    }
+   },
+   "required": [
+    "latitude",
+    "longitude"
+   ],
+   "title": "FlyToRequest",
+   "type": "object"
+  },
+  "GimbalRequest": {
+   "properties": {
+    "pitch": {
+     "title": "Pitch",
+     "type": "number"
+    },
+    "yaw": {
+     "default": 0,
+     "title": "Yaw",
+     "type": "number"
+    }
+   },
+   "required": [
+    "pitch"
+   ],
+   "title": "GimbalRequest",
+   "type": "object"
+  },
+  "Guard": {
+   "additionalProperties": true,
+   "description": "`state` is clear, blocked, or waiting for the lidar.",
+   "properties": {
+    "age_ms": {
+     "title": "Age Ms",
+     "type": "integer"
+    },
+    "blocked": {
+     "anyOf": [
+      {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Blocked"
+    },
+    "nearest_meters": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Nearest Meters"
+    },
+    "speed": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Speed"
+    },
+    "state": {
+     "title": "State",
+     "type": "string"
+    },
+    "stop_distance_meters": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Stop Distance Meters"
+    },
+    "stopping": {
+     "default": false,
+     "title": "Stopping",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "age_ms",
+    "state"
+   ],
+   "title": "Guard",
+   "type": "object"
+  },
+  "Heading": {
+   "additionalProperties": false,
+   "properties": {
+    "degrees": {
+     "exclusiveMaximum": 360,
+     "minimum": 0,
+     "title": "Degrees",
+     "type": "number"
+    }
+   },
+   "required": [
+    "degrees"
+   ],
+   "title": "Heading",
+   "type": "object"
+  },
+  "Health": {
+   "properties": {
+    "droneConnected": {
+     "title": "Droneconnected",
+     "type": "boolean"
+    },
+    "service": {
+     "title": "Service",
+     "type": "string"
+    },
+    "status": {
+     "const": "ok",
+     "default": "ok",
+     "title": "Status",
+     "type": "string"
+    }
+   },
+   "required": [
+    "service",
+    "droneConnected"
+   ],
+   "title": "Health",
+   "type": "object"
+  },
+  "HoverRequest": {
+   "properties": {
+    "altitude": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Altitude"
+    },
+    "followSeconds": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Followseconds"
+    }
+   },
+   "title": "HoverRequest",
+   "type": "object"
+  },
+  "Judgement": {
+   "properties": {
+    "answer": {
+     "enum": [
+      "yes",
+      "no",
+      "unsure"
+     ],
+     "title": "Answer",
+     "type": "string"
+    },
+    "confidence": {
+     "title": "Confidence",
+     "type": "number"
+    },
+    "error": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Error"
+    },
+    "likelihood": {
+     "title": "Likelihood",
+     "type": "number"
+    },
+    "verdict": {
+     "enum": [
+      "likely",
+      "possible",
+      "unlikely"
+     ],
+     "title": "Verdict",
+     "type": "string"
+    }
+   },
+   "required": [
+    "answer",
+    "confidence",
+    "likelihood",
+    "verdict"
+   ],
+   "title": "Judgement",
+   "type": "object"
+  },
+  "Limits": {
+   "additionalProperties": false,
+   "description": "The limits file on the VM. Only the supervisor reads it; no program or model can change it.",
+   "properties": {
+    "battery_reserve_points": {
+     "default": 25,
+     "title": "Battery Reserve Points",
+     "type": "number"
+    },
+    "geofence": {
+     "items": {
+      "maxItems": 2,
+      "minItems": 2,
+      "prefixItems": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "number"
+       }
+      ],
+      "type": "array"
+     },
+     "minItems": 3,
+     "title": "Geofence",
+     "type": "array"
+    },
+    "height_max_m": {
+     "default": 30,
+     "title": "Height Max M",
+     "type": "number"
+    },
+    "height_min_m": {
+     "default": 1.5,
+     "title": "Height Min M",
+     "type": "number"
+    },
+    "home_radius_m": {
+     "default": 80,
+     "title": "Home Radius M",
+     "type": "number"
+    },
+    "link_silence_s": {
+     "default": 5,
+     "title": "Link Silence S",
+     "type": "number"
+    },
+    "mission_time_s": {
+     "default": 900,
+     "title": "Mission Time S",
+     "type": "number"
+    },
+    "near_m": {
+     "default": 5,
+     "title": "Near M",
+     "type": "number"
+    },
+    "obstacle_stop_m": {
+     "default": 2,
+     "title": "Obstacle Stop M",
+     "type": "number"
+    },
+    "speed_mps": {
+     "default": 5,
+     "title": "Speed Mps",
+     "type": "number"
+    },
+    "speed_near_mps": {
+     "default": 1,
+     "title": "Speed Near Mps",
+     "type": "number"
+    }
+   },
+   "required": [
+    "geofence"
+   ],
+   "title": "Limits",
+   "type": "object"
+  },
+  "Look": {
+   "additionalProperties": false,
+   "properties": {
+    "heading": {
+     "exclusiveMaximum": 360,
+     "minimum": 0,
+     "title": "Heading",
+     "type": "number"
+    },
+    "photo_id": {
+     "title": "Photo Id",
+     "type": "string"
+    },
+    "position": {
+     "$ref": "#/$defs/Point"
+    },
+    "tilt": {
+     "title": "Tilt",
+     "type": "number"
+    }
+   },
+   "required": [
+    "photo_id",
+    "position",
+    "heading",
+    "tilt"
+   ],
+   "title": "Look",
+   "type": "object"
+  },
+  "MeasureRequest": {
+   "properties": {
+    "target": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Target"
+    }
+   },
+   "title": "MeasureRequest",
+   "type": "object"
+  },
+  "Measurement": {
+   "additionalProperties": true,
+   "properties": {
+    "age_ms": {
+     "title": "Age Ms",
+     "type": "integer"
+    },
+    "confidence": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Confidence"
+    },
+    "detected": {
+     "default": false,
+     "title": "Detected",
+     "type": "boolean"
+    },
+    "distance_meters": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Distance Meters"
+    },
+    "estimated_height_meters": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Estimated Height Meters"
+    },
+    "reason": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Reason"
+    },
+    "stable": {
+     "default": false,
+     "title": "Stable",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "age_ms"
+   ],
+   "title": "Measurement",
+   "type": "object"
+  },
+  "Mission": {
+   "properties": {
+    "endedAt": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Endedat"
+    },
+    "error": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Error"
+    },
+    "id": {
+     "title": "Id",
+     "type": "integer"
+    },
+    "prompt": {
+     "title": "Prompt",
+     "type": "string"
+    },
+    "startedAt": {
+     "title": "Startedat",
+     "type": "integer"
+    },
+    "state": {
+     "default": "planning",
+     "enum": [
+      "planning",
+      "running",
+      "done",
+      "failed",
+      "stopped"
+     ],
+     "title": "State",
+     "type": "string"
+    },
+    "steps": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/Step"
+     },
+     "title": "Steps",
+     "type": "array"
+    }
+   },
+   "required": [
+    "id",
+    "prompt",
+    "startedAt"
+   ],
+   "title": "Mission",
+   "type": "object"
+  },
+  "MissionRequest": {
+   "additionalProperties": false,
+   "properties": {
+    "request": {
+     "minLength": 1,
+     "title": "Request",
+     "type": "string"
+    }
+   },
+   "required": [
+    "request"
+   ],
+   "title": "MissionRequest",
+   "type": "object"
+  },
+  "MissionSnapshot": {
+   "properties": {
+    "mission": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Mission"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "search": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Search"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "title": "MissionSnapshot",
+   "type": "object"
+  },
+  "MissionStarted": {
+   "additionalProperties": false,
+   "properties": {
+    "id": {
+     "title": "Id",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "id"
+   ],
+   "title": "MissionStarted",
+   "type": "object"
+  },
+  "MissionUpdate": {
+   "properties": {
+    "data": {
+     "$ref": "#/$defs/MissionSnapshot"
+    },
+    "timestamp": {
+     "title": "Timestamp",
+     "type": "integer"
+    },
+    "type": {
+     "const": "MISSION_UPDATE",
+     "default": "MISSION_UPDATE",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "data",
+    "timestamp"
+   ],
+   "title": "MissionUpdate",
+   "type": "object"
+  },
+  "Move": {
+   "additionalProperties": false,
+   "properties": {
+    "forward": {
+     "default": 0,
+     "title": "Forward",
+     "type": "number"
+    },
+    "right": {
+     "default": 0,
+     "title": "Right",
+     "type": "number"
+    },
+    "up": {
+     "default": 0,
+     "title": "Up",
+     "type": "number"
+    }
+   },
+   "title": "Move",
+   "type": "object"
+  },
+  "Option": {
+   "additionalProperties": false,
+   "properties": {
+    "image": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Image"
+    },
+    "label": {
+     "title": "Label",
+     "type": "string"
+    },
+    "n": {
+     "title": "N",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "n",
+    "label"
+   ],
+   "title": "Option",
+   "type": "object"
+  },
+  "Pad": {
+   "additionalProperties": true,
+   "properties": {
+    "age_ms": {
+     "title": "Age Ms",
+     "type": "integer"
+    },
+    "detected": {
+     "title": "Detected",
+     "type": "boolean"
+    },
+    "east_meters": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "East Meters"
+    },
+    "height_meters": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Height Meters"
+    },
+    "north_meters": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "North Meters"
+    }
+   },
+   "required": [
+    "age_ms",
+    "detected"
+   ],
+   "title": "Pad",
+   "type": "object"
+  },
+  "Photo": {
+   "additionalProperties": false,
+   "description": "The JPEG and the depth image stay with the skill runtime.",
+   "properties": {
+    "heading": {
+     "exclusiveMaximum": 360,
+     "minimum": 0,
+     "title": "Heading",
+     "type": "number"
+    },
+    "height": {
+     "title": "Height",
+     "type": "integer"
+    },
+    "id": {
+     "title": "Id",
+     "type": "string"
+    },
+    "position": {
+     "$ref": "#/$defs/Point"
+    },
+    "taken_at": {
+     "title": "Taken At",
+     "type": "number"
+    },
+    "tilt": {
+     "title": "Tilt",
+     "type": "number"
+    },
+    "width": {
+     "title": "Width",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "id",
+    "taken_at",
+    "position",
+    "heading",
+    "tilt",
+    "width",
+    "height"
+   ],
+   "title": "Photo",
+   "type": "object"
+  },
+  "Point": {
+   "additionalProperties": false,
+   "properties": {
+    "east": {
+     "title": "East",
+     "type": "number"
+    },
+    "north": {
+     "title": "North",
+     "type": "number"
+    },
+    "up": {
+     "title": "Up",
+     "type": "number"
+    }
+   },
+   "required": [
+    "north",
+    "east",
+    "up"
+   ],
+   "title": "Point",
+   "type": "object"
+  },
+  "ProgramRun": {
+   "additionalProperties": false,
+   "properties": {
+    "n": {
+     "title": "N",
+     "type": "integer"
+    },
+    "state": {
+     "enum": [
+      "running",
+      "done",
+      "failed",
+      "stopped"
+     ],
+     "title": "State",
+     "type": "string"
+    }
+   },
+   "required": [
+    "n",
+    "state"
+   ],
+   "title": "ProgramRun",
+   "type": "object"
+  },
+  "Question": {
+   "additionalProperties": false,
+   "description": "The body of ASK.",
+   "properties": {
+    "id": {
+     "title": "Id",
+     "type": "integer"
+    },
+    "options": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/Option"
+     },
+     "title": "Options",
+     "type": "array"
+    },
+    "question": {
+     "title": "Question",
+     "type": "string"
+    },
+    "wait_s": {
+     "default": 120,
+     "title": "Wait S",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "id",
+    "question"
+   ],
+   "title": "Question",
+   "type": "object"
+  },
+  "Reply": {
+   "additionalProperties": false,
+   "description": "Both empty when the user did not answer.",
+   "properties": {
+    "choice": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Sighting"
+      },
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Choice"
+    },
+    "text": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Text"
+    }
+   },
+   "title": "Reply",
+   "type": "object"
+  },
+  "Search": {
+   "description": "The last search; `state` is a phase, then the search's status, or failed or stopped.",
+   "properties": {
+    "candidates": {
+     "default": [],
+     "items": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "title": "Candidates",
+     "type": "array"
+    },
+    "missionId": {
+     "title": "Missionid",
+     "type": "integer"
+    },
+    "startedAt": {
+     "title": "Startedat",
+     "type": "integer"
+    },
+    "state": {
+     "title": "State",
+     "type": "string"
+    },
+    "target": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Target"
+    }
+   },
+   "required": [
+    "missionId",
+    "startedAt",
+    "state"
+   ],
+   "title": "Search",
+   "type": "object"
+  },
+  "SearchArea": {
+   "description": "Metres north and east of the start; south and west are negative.",
+   "properties": {
+    "east_max": {
+     "title": "East Max",
+     "type": "number"
+    },
+    "east_min": {
+     "title": "East Min",
+     "type": "number"
+    },
+    "north_max": {
+     "title": "North Max",
+     "type": "number"
+    },
+    "north_min": {
+     "title": "North Min",
+     "type": "number"
+    }
+   },
+   "required": [
+    "north_min",
+    "north_max",
+    "east_min",
+    "east_max"
+   ],
+   "title": "SearchArea",
+   "type": "object"
+  },
+  "SearchRequest": {
+   "properties": {
+    "altitude": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Altitude"
+    },
+    "area": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/SearchArea"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "colour": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Colour"
+    },
+    "look": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Look"
+    },
+    "pitch_deg": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Pitch Deg"
+    },
+    "target": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Target"
+    }
+   },
+   "title": "SearchRequest",
+   "type": "object"
+  },
+  "SearchResult": {
+   "properties": {
+    "candidates": {
+     "items": {
+      "$ref": "#/$defs/Candidate"
+     },
+     "title": "Candidates",
+     "type": "array"
+    },
+    "colour": {
+     "title": "Colour",
+     "type": "string"
+    },
+    "look": {
+     "enum": [
+      "down",
+      "forward",
+      "wiper"
+     ],
+     "title": "Look",
+     "type": "string"
+    },
+    "reason": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Reason"
+    },
+    "status": {
+     "enum": [
+      "SEARCH_FINISHED",
+      "SEARCH_BLOCKED",
+      "SEARCH_STOPPED"
+     ],
+     "title": "Status",
+     "type": "string"
+    },
+    "target": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Target"
+    }
+   },
+   "required": [
+    "status",
+    "colour",
+    "look",
+    "candidates"
+   ],
+   "title": "SearchResult",
+   "type": "object"
+  },
+  "SearchStatus": {
+   "additionalProperties": true,
+   "properties": {
+    "candidates": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Candidates"
+    },
+    "pictures": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Pictures"
+    },
+    "reason": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Reason"
+    },
+    "state": {
+     "enum": [
+      "idle",
+      "searching",
+      "finished",
+      "blocked",
+      "failed",
+      "stopped"
+     ],
+     "title": "State",
+     "type": "string"
+    },
+    "waypoint": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Waypoint"
+    },
+    "waypoints": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Waypoints"
+    }
+   },
+   "required": [
+    "state"
+   ],
+   "title": "SearchStatus",
+   "type": "object"
+  },
+  "SeenFrom": {
+   "additionalProperties": false,
+   "properties": {
+    "bearing": {
+     "exclusiveMaximum": 360,
+     "minimum": 0,
+     "title": "Bearing",
+     "type": "number"
+    },
+    "height": {
+     "title": "Height",
+     "type": "number"
+    }
+   },
+   "required": [
+    "bearing",
+    "height"
+   ],
+   "title": "SeenFrom",
+   "type": "object"
+  },
+  "ServiceError": {
+   "additionalProperties": false,
+   "properties": {
+    "error": {
+     "enum": [
+      "Blocked",
+      "LimitReached",
+      "Lost"
+     ],
+     "title": "Error",
+     "type": "string"
+    },
+    "reason": {
+     "title": "Reason",
+     "type": "string"
+    }
+   },
+   "required": [
+    "error",
+    "reason"
+   ],
+   "title": "ServiceError",
+   "type": "object"
+  },
+  "Sighting": {
+   "additionalProperties": false,
+   "properties": {
+    "confidence": {
+     "maximum": 1,
+     "minimum": 0,
+     "title": "Confidence",
+     "type": "number"
+    },
+    "cut_off": {
+     "default": false,
+     "title": "Cut Off",
+     "type": "boolean"
+    },
+    "east": {
+     "title": "East",
+     "type": "number"
+    },
+    "id": {
+     "title": "Id",
+     "type": "integer"
+    },
+    "label": {
+     "title": "Label",
+     "type": "string"
+    },
+    "north": {
+     "title": "North",
+     "type": "number"
+    },
+    "photo": {
+     "title": "Photo",
+     "type": "string"
+    },
+    "recess_m": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Recess M"
+    },
+    "seen_from": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/SeenFrom"
+     },
+     "title": "Seen From",
+     "type": "array"
+    },
+    "size_m": {
+     "title": "Size M",
+     "type": "number"
+    },
+    "top_m": {
+     "title": "Top M",
+     "type": "number"
+    },
+    "up": {
+     "title": "Up",
+     "type": "number"
+    }
+   },
+   "required": [
+    "id",
+    "label",
+    "confidence",
+    "north",
+    "east",
+    "up",
+    "size_m",
+    "top_m",
+    "photo"
+   ],
+   "title": "Sighting",
+   "type": "object"
+  },
+  "State": {
+   "additionalProperties": false,
+   "properties": {
+    "battery_percent": {
+     "title": "Battery Percent",
+     "type": "number"
+    },
+    "limits": {
+     "$ref": "#/$defs/Limits"
+    },
+    "minutes_left": {
+     "title": "Minutes Left",
+     "type": "number"
+    },
+    "position": {
+     "$ref": "#/$defs/Point"
+    }
+   },
+   "required": [
+    "battery_percent",
+    "minutes_left",
+    "position",
+    "limits"
+   ],
+   "title": "State",
+   "type": "object"
+  },
+  "Step": {
+   "properties": {
+    "args": {
+     "additionalProperties": true,
+     "default": {},
+     "title": "Args",
+     "type": "object"
+    },
+    "progress": {
+     "anyOf": [
+      {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Progress"
+    },
+    "result": {
+     "default": null,
+     "title": "Result"
+    },
+    "state": {
+     "default": "waiting",
+     "enum": [
+      "waiting",
+      "running",
+      "done",
+      "failed",
+      "stopped"
+     ],
+     "title": "State",
+     "type": "string"
+    },
+    "tool": {
+     "title": "Tool",
+     "type": "string"
+    }
+   },
+   "required": [
+    "tool"
+   ],
+   "title": "Step",
+   "type": "object"
+  },
+  "StepResult": {
+   "additionalProperties": true,
+   "description": "What an endpoint that flies the drone answers; the other fields depend on `status`.",
+   "properties": {
+    "status": {
+     "title": "Status",
+     "type": "string"
+    }
+   },
+   "required": [
+    "status"
+   ],
+   "title": "StepResult",
+   "type": "object"
+  },
+  "SupervisorState": {
+   "additionalProperties": false,
+   "properties": {
+    "age_ms": {
+     "title": "Age Ms",
+     "type": "integer"
+    },
+    "limits": {
+     "$ref": "#/$defs/Limits"
+    },
+    "nearest_m": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Nearest M"
+    },
+    "state": {
+     "enum": [
+      "clear",
+      "blocked",
+      "returning"
+     ],
+     "title": "State",
+     "type": "string"
+    }
+   },
+   "required": [
+    "state",
+    "limits",
+    "age_ms"
+   ],
+   "title": "SupervisorState",
+   "type": "object"
+  },
+  "TakeoffRequest": {
+   "properties": {
+    "altitude": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Altitude"
+    }
+   },
+   "title": "TakeoffRequest",
+   "type": "object"
+  },
+  "Telemetry": {
+   "description": "While `connected` is false the other values are old.",
+   "properties": {
+    "batteryRemainingPercent": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Batteryremainingpercent"
+    },
+    "connected": {
+     "default": false,
+     "title": "Connected",
+     "type": "boolean"
+    },
+    "flightMode": {
+     "default": "UNKNOWN",
+     "title": "Flightmode",
+     "type": "string"
+    },
+    "groundSpeedMetersPerSecond": {
+     "default": 0,
+     "title": "Groundspeedmeterspersecond",
+     "type": "number"
+    },
+    "headingDegrees": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Headingdegrees"
+    },
+    "isArmed": {
+     "default": false,
+     "title": "Isarmed",
+     "type": "boolean"
+    },
+    "latitude": {
+     "default": 0,
+     "title": "Latitude",
+     "type": "number"
+    },
+    "longitude": {
+     "default": 0,
+     "title": "Longitude",
+     "type": "number"
+    },
+    "relativeAltitudeMeters": {
+     "default": 0,
+     "title": "Relativealtitudemeters",
+     "type": "number"
+    }
+   },
+   "title": "Telemetry",
+   "type": "object"
+  },
+  "TelemetryUpdate": {
+   "properties": {
+    "data": {
+     "$ref": "#/$defs/Telemetry"
+    },
+    "timestamp": {
+     "title": "Timestamp",
+     "type": "integer"
+    },
+    "type": {
+     "const": "TELEMETRY_UPDATE",
+     "default": "TELEMETRY_UPDATE",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "data",
+    "timestamp"
+   ],
+   "title": "TelemetryUpdate",
+   "type": "object"
+  },
+  "Tilt": {
+   "additionalProperties": false,
+   "properties": {
+    "degrees": {
+     "maximum": 90,
+     "minimum": -90,
+     "title": "Degrees",
+     "type": "number"
+    }
+   },
+   "required": [
+    "degrees"
+   ],
+   "title": "Tilt",
+   "type": "object"
+  },
+  "TrueThing": {
+   "additionalProperties": true,
+   "description": "Whatever else a world records about a thing (ripe, open, colour) is kept.",
+   "properties": {
+    "east": {
+     "title": "East",
+     "type": "number"
+    },
+    "label": {
+     "title": "Label",
+     "type": "string"
+    },
+    "north": {
+     "title": "North",
+     "type": "number"
+    },
+    "up": {
+     "default": 0,
+     "title": "Up",
+     "type": "number"
+    }
+   },
+   "required": [
+    "label",
+    "north",
+    "east"
+   ],
+   "title": "TrueThing",
+   "type": "object"
+  },
+  "Truth": {
+   "additionalProperties": false,
+   "description": "One world variant's true answer. Only the scorer reads it.",
+   "properties": {
+    "cars": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/TrueThing"
+     },
+     "title": "Cars",
+     "type": "array"
+    },
+    "objects": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/TrueThing"
+     },
+     "title": "Objects",
+     "type": "array"
+    },
+    "openings": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/TrueThing"
+     },
+     "title": "Openings",
+     "type": "array"
+    },
+    "variant": {
+     "title": "Variant",
+     "type": "string"
+    },
+    "world": {
+     "title": "World",
+     "type": "string"
+    }
+   },
+   "required": [
+    "world",
+    "variant"
+   ],
+   "title": "Truth",
+   "type": "object"
+  },
+  "UserReply": {
+   "additionalProperties": false,
+   "properties": {
+    "id": {
+     "title": "Id",
+     "type": "integer"
+    },
+    "text": {
+     "title": "Text",
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "text"
+   ],
+   "title": "UserReply",
+   "type": "object"
+  },
+  "Verdict": {
+   "additionalProperties": false,
+   "properties": {
+    "answer": {
+     "enum": [
+      "yes",
+      "no",
+      "unsure"
+     ],
+     "title": "Answer",
+     "type": "string"
+    },
+    "reason": {
+     "title": "Reason",
+     "type": "string"
+    }
+   },
+   "required": [
+    "answer",
+    "reason"
+   ],
+   "title": "Verdict",
+   "type": "object"
+  },
+  "VideoOffer": {
+   "properties": {
+    "camera": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Camera"
+    },
+    "sdp": {
+     "title": "Sdp",
+     "type": "string"
+    },
+    "type": {
+     "const": "offer",
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "sdp"
+   ],
+   "title": "VideoOffer",
+   "type": "object"
+  },
+  "View": {
+   "additionalProperties": false,
+   "description": "A place to fly to and what to look at from there.",
+   "properties": {
+    "aim": {
+     "$ref": "#/$defs/Point"
+    },
+    "point": {
+     "$ref": "#/$defs/Point"
+    }
+   },
+   "required": [
+    "point",
+    "aim"
+   ],
+   "title": "View",
+   "type": "object"
+  },
+  "VisionAnswer": {
+   "description": "`likelihood` is the chance of yes; `confidence` the chance of the answer given.",
+   "properties": {
+    "answer": {
+     "enum": [
+      "yes",
+      "no",
+      "unsure"
+     ],
+     "title": "Answer",
+     "type": "string"
+    },
+    "confidence": {
+     "title": "Confidence",
+     "type": "number"
+    },
+    "likelihood": {
+     "title": "Likelihood",
+     "type": "number"
+    }
+   },
+   "required": [
+    "answer",
+    "confidence",
+    "likelihood"
+   ],
+   "title": "VisionAnswer",
+   "type": "object"
+  }
+ },
+ "title": "Drone contracts"
+}

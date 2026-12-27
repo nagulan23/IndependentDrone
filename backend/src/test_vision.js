@@ -24,7 +24,7 @@ const overlap = (a, b) => {
 };
 
 const log = openSync('/tmp/backend.log', 'w');
-const backend = spawn('node', ['src/index.js'], { env: { ...process.env, PORT }, stdio: ['ignore', log, log] });
+const backend = spawn('../.venv/bin/gateway', [], { env: { ...process.env, PORT }, stdio: ['ignore', log, log] });
 try {
   for (let i = 0; ; i++) {
     try { await api('GET', '/api/health'); break; } catch (e) { if (i > 20) throw e; await sleep(250); }

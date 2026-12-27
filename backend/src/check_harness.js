@@ -32,7 +32,7 @@ export async function waitFor(label, predicate, timeoutMs) {
 /** Start the backend, connect to PX4, run the check, then exit 0 (PASS) or 1 (FAIL). */
 export function runCheck(check, { timeoutMs, env = {} }) {
   const logFd = openSync(LOG, 'w');
-  const backend = spawn('node', ['src/index.js'], {
+  const backend = spawn('../.venv/bin/gateway', [], {
     env: { ...process.env, ...env, PORT },
     stdio: ['ignore', logFd, logFd],
   });
