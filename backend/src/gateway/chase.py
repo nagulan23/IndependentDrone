@@ -11,14 +11,15 @@ import time
 log = logging.getLogger('chase')
 
 SWEEP_YAWS = (0, 45, -45, 90, -90, 135, -135, 180)  # degrees from the nose
-SEARCH_PITCHES = (-20, -45)  # degrees; negative looks down
-NEAR_M = 3  # look straight down from here
+SEARCH_PITCHES = (-20, -50)  # degrees; negative looks down. The camera sees 18 degrees above and below
+NEAR_M = 1  # look straight down from here; from 5 m up the camera then sees about 1.4 m each way
 DONE_M = 0.4
 METRES_PER_DEGREE = 111320
 VELOCITY_WINDOW_S = 4
 MIN_SPAN_S = 1.5
 MAX_CAR_SPEED = 5  # m/s; faster than this is noise
 LEAD_SECONDS = 2  # aim this far ahead of a moving car
+RETURN_AFTER_S = 1  # without the car in view, go back over where it should be
 
 
 def estimate_velocity(samples):
@@ -47,7 +48,7 @@ def offset_position(latitude, longitude, north, east):
 
 
 async def hover_over_car(drone, companion, altitude=5, follow_seconds=0, *, timeout=120.0,
-                         poll=0.4, settle=2.0, lost_after=6.0, sweep_yaws=SWEEP_YAWS):
+                         poll=0.4, settle=2.0, lost_after=10.0, return_after=RETURN_AFTER_S, sweep_yaws=SWEEP_YAWS):
     deadline = time.monotonic() + timeout
 
     async def read():
@@ -59,9 +60,9 @@ async def hover_over_car(drone, companion, altitude=5, follow_seconds=0, *, time
 
     await drone.wait_for_climb()
 
-    # Search: look around with the gimbal only; the drone keeps its heading.
+    # Search: look down, then around with the gimbal only; the drone keeps its heading.
     car = None
-    for pitch, yaw in ((p, y) for p in SEARCH_PITCHES for y in sweep_yaws):
+    for pitch, yaw in ((-90, 0), *((p, y) for p in SEARCH_PITCHES for y in sweep_yaws)):  # it may be right below
         if time.monotonic() > deadline:
             raise RuntimeError('Timed out looking for the red car')
         await drone.point_gimbal(pitch, yaw)
@@ -86,10 +87,18 @@ async def hover_over_car(drone, companion, altitude=5, follow_seconds=0, *, time
         if not car:
             if time.monotonic() - last_seen > lost_after:
                 raise RuntimeError('Lost the red car')
+            if track and time.monotonic() - last_seen > return_after:
+                # It slipped out of view as the drone passed over it: look down from where it should be by now.
+                at, north, east = track[-1]
+                v_north, v_east = estimate_velocity(track)
+                gone = time.monotonic() - at
+                await drone.point_gimbal(-90, 0)
+                await drone.fly_to(*offset_position(origin.latitude, origin.longitude, north + v_north * gone,
+                                                    east + v_east * gone), altitude)
             await asyncio.sleep(poll)
             continue
         last_seen = time.monotonic()
-        if overhead_since is not None:
+        if overhead_since is not None and offset < NEAR_M:
             await drone.point_gimbal(-90, 0)
         else:
             await drone.point_gimbal(car['gimbal_pitch_degrees'], car['gimbal_yaw_degrees'])

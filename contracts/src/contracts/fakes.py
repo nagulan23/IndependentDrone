@@ -8,12 +8,13 @@ from typing import Any, Optional, Union
 
 from .agent import (
     AgentMission, AgentUpdate, AimAt, Area, Ask, Blocked, Budgets, Decision, Event, Fly, LimitReached, Limits, Look,
-    MissionRequest, MissionStarted, Move, Option, Photo, Point, Question, Reply, SeenFrom, Sighting, State,
+    MissionRequest, MissionStarted, Move, Option, Photo, Point, Question, Reply, Seen, SeenFrom, Sighting, State,
     SupervisorState, UserReply, Verdict, View,
 )
 
 FENCE = [(-50.0, -50.0), (50.0, -50.0), (50.0, 50.0), (-50.0, 50.0)]
 JPEG = b'\xff\xd8\xff\xd9'  # the start and end marks of a JPEG, and nothing between
+PNG = b'\x89PNG\r\n\x1a\n'  # the same for a PNG
 
 
 def inside(fence, north, east):
@@ -62,6 +63,7 @@ class FakeDroneService:
         self.tilt = 0.0
         self.battery_percent = battery_percent
         self.photos = 0
+        self.files = (JPEG, PNG)  # what every photo shows; a test puts its own pictures here
 
     async def fly(self, command: Fly) -> None:
         to = await self.supervisor.allow(command.point)
@@ -83,10 +85,14 @@ class FakeDroneService:
 
     async def look(self) -> Look:
         self.photos += 1
-        return Look(photo_id=str(self.photos), position=self.position, heading=self.heading, tilt=self.tilt)
+        return Look(photo_id=str(self.photos), taken_at=0, position=self.position, heading=self.heading, tilt=self.tilt,
+                    width=1280, height=720, focal_px=1108.5)
 
     async def photo(self, photo_id: str) -> bytes:
-        return JPEG
+        return self.files[0]
+
+    async def depth(self, photo_id: str) -> bytes:
+        return self.files[1]
 
     async def state(self) -> State:
         return State(battery_percent=self.battery_percent, minutes_left=self.battery_percent * 0.15,
@@ -109,7 +115,7 @@ class FakeModel:
     async def decide(self, summary: str) -> Decision:
         return self._next('decide', summary)
 
-    async def see(self, image: bytes, question: str, schema: dict[str, Any]) -> dict[str, Any]:
+    async def see(self, image: bytes, question: str, schema: dict[str, Any]) -> Seen:
         return self._next('see', question)
 
     async def write(self, record: str) -> str:

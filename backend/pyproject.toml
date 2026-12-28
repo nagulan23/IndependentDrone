@@ -6,6 +6,8 @@ requires-python = ">=3.12"
 dependencies = [
   "drone-contracts",
   "httpx>=0.27",
+  "numpy>=2",
+  "pillow>=11",
   "pymavlink>=2.4.41",
   "python-dotenv>=1.0",
   "starlette>=0.40",
@@ -21,4 +23,4 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/gateway"]
+packages = ["src/gateway", "src/agent"]

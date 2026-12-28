@@ -25,12 +25,14 @@ start_camera_sim() {
   # eats all memory), so use Ogre 1 on the desktop session, with a memory cap.
   find_desktop
   local gz_dir="$PX4_DIR/Tools/simulation/gz" build="$PX4_DIR/build/px4_sitl_default"
+  # Without this library the depth camera draws the ground over what stands on it; see depth_clip.cc.
+  g++ -std=c++14 -O2 -shared -fPIC -o /tmp/depth_clip.so "$REPO_DIR/simulation/depth_clip.cc" $(pkg-config --cflags --libs OGRE) -ldl
   start gz_sim "PHASE1_SIM=1 GZ_IP=127.0.0.1 DISPLAY=:0 XAUTHORITY='$XAUTH' \
     GZ_SIM_RESOURCE_PATH='$REPO_DIR/simulation/models:$gz_dir/models' \
     GZ_SIM_SYSTEM_PLUGIN_PATH='$build/src/modules/simulation/gz_plugins' \
     GZ_SIM_SERVER_CONFIG_PATH='$PX4_DIR/src/modules/simulation/gz_bridge/server.config' \
     exec systemd-run --user --scope -q -p MemoryMax=3G -p MemorySwapMax=0 \
-    gz sim --verbose=1 -r -s --render-engine ogre '$REPO_DIR/simulation/worlds/companion.sdf'"
+    env LD_PRELOAD=/tmp/depth_clip.so gz sim --verbose=1 -r -s --render-engine ogre '$REPO_DIR/simulation/worlds/companion.sdf'"
   for _ in $(seq 1 30); do
     GZ_IP=127.0.0.1 gz model --list 2>/dev/null | grep -q x500_companion_0 && break
     sleep 1

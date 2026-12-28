@@ -1,0 +1,91 @@
+"""The skills that see: look, find, judge and known (CONTRACT.md, "Skills")."""
+from io import BytesIO
+
+from contracts.agent import DroneService, ModelClient, Photo, Sighting, TooDark, Verdict
+import numpy as np
+from PIL import Image
+
+from .sight import measure, read_depth, Sightings, without_repeats
+
+DARK = 20            # mean brightness, of 255, below which nothing can be made out
+GRID = 1000          # the model gives boxes on a 0 to 1000 grid over the picture
+CROP_PX = 768        # the long side of the picture `judge` sends
+CROP_MARGIN = .35    # of the thing's size, kept around it on each side
+
+BOXES = {
+    'type': 'object', 'required': ['objects'],
+    'properties': {'objects': {'type': 'array', 'maxItems': 12, 'items': {
+        'type': 'object', 'required': ['bbox_2d', 'label'],
+        'properties': {'bbox_2d': {'type': 'array', 'items': {'type': 'integer'}, 'minItems': 4, 'maxItems': 4},
+                       'label': {'type': 'string', 'maxLength': 60}}}}},  # without a label it stops at the first
+}
+ANSWER = {
+    'type': 'object', 'required': ['reason', 'answer'],
+    'properties': {'reason': {'type': 'string', 'maxLength': 300}, 'answer': {'type': 'string', 'enum': ['yes', 'no', 'unsure']}},
+}
+FIND = ('Detect all instances of "{what}". Report bbox coordinates in JSON: '
+        '{{"objects": [{{"bbox_2d": [x1, y1, x2, y2], "label": "short description"}}]}}. An empty list if there are none.')
+JUDGE = ('{question}\nThis is part of a photo from a drone{facts}. Look closely; say only what the picture and the measurements show. '
+         'First give the reason in one short sentence, then the answer: yes, no, or unsure if it cannot be told.')
+
+
+def facts(s: Sighting):
+    """What was measured, in words, for a model that never sees the depth image."""
+    text = f', cut out around "{s.label}". Measured: {s.size_m:.1f} m across'
+    if s.recess_m is not None:
+        text += (f'; its middle is {s.recess_m:.1f} m farther away than its edge, so one can see into or through it'
+                 if s.recess_m > .3 else '; its middle is not farther away than its edge, so it is closed or solid, not a hole')
+    return text
+
+
+class Eyes:
+
+    def __init__(self, drone: DroneService, model: ModelClient):
+        self.drone, self.model = drone, model
+        self.sightings = Sightings()
+        self.looks, self.pictures, self.depths = {}, {}, {}  # by photo id
+
+    async def look(self) -> Photo:
+        look = await self.drone.look()
+        self.pictures[look.photo_id] = await self.drone.photo(look.photo_id)
+        self.depths[look.photo_id] = read_depth(await self.drone.depth(look.photo_id))
+        self.looks[look.photo_id] = look
+        return Photo(id=look.photo_id, taken_at=look.taken_at, position=look.position, heading=look.heading, tilt=look.tilt,
+                     width=look.width, height=look.height)
+
+    async def find(self, what: str, photo: Photo | None = None) -> list[Sighting]:
+        photo = photo or await self.look()
+        look, picture = self.looks[photo.id], self.pictures[photo.id]
+        if np.asarray(Image.open(BytesIO(picture)).convert('L')).mean() < DARK:
+            raise TooDark('the photo is too dark to see anything')
+        seen = await self.model.see(picture, FIND.format(what=what), BOXES)
+        sure = {}
+        for thing, likely in zip(seen.answer['objects'], seen.likelihoods):
+            x1, y1, x2, y2 = (min(max(v, 0), GRID) / GRID for v in thing['bbox_2d'])
+            box = (round(x1 * look.width), round(y1 * look.height), round(x2 * look.width), round(y2 * look.height))
+            if box[2] - box[0] >= 4 and box[3] - box[1] >= 4:
+                sure[box] = likely
+        found = [(box, measure(look, self.depths[photo.id], box), sure[box]) for box in without_repeats(sure)]
+        return self.sightings.add(what, look, [f for f in found if f[1]])
+
+    async def judge(self, question: str, about: Photo | Sighting) -> Verdict:
+        if isinstance(about, Photo):
+            picture, measured = self.pictures[about.id], ''
+        else:
+            picture, measured = self._close_up(about), facts(about)
+        seen = await self.model.see(picture, JUDGE.format(question=question, facts=measured), ANSWER)
+        return Verdict.model_validate(seen.answer)
+
+    def _close_up(self, s: Sighting):
+        x1, y1, x2, y2 = self.sightings.best(s.id)['box']
+        photo = Image.open(BytesIO(self.pictures[s.photo]))
+        margin = max(CROP_MARGIN * max(x2 - x1, y2 - y1), 24)
+        crop = photo.crop((max(0, x1 - margin), max(0, y1 - margin), min(photo.width, x2 + margin), min(photo.height, y2 + margin)))
+        scale = CROP_PX / max(crop.size)
+        crop = crop.resize([max(1, round(v * scale)) for v in crop.size], Image.LANCZOS)
+        out = BytesIO()
+        crop.save(out, 'JPEG', quality=92)
+        return out.getvalue()
+
+    def known(self, what: str | None = None) -> list[Sighting]:
+        return self.sightings.known(what)

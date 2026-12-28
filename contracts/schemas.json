@@ -1044,12 +1044,21 @@
   },
   "Look": {
    "additionalProperties": false,
+   "description": "A photo and the camera's place when it was taken; the files are fetched by its id.",
    "properties": {
+    "focal_px": {
+     "title": "Focal Px",
+     "type": "number"
+    },
     "heading": {
      "exclusiveMaximum": 360,
      "minimum": 0,
      "title": "Heading",
      "type": "number"
+    },
+    "height": {
+     "title": "Height",
+     "type": "integer"
     },
     "photo_id": {
      "title": "Photo Id",
@@ -1058,16 +1067,28 @@
     "position": {
      "$ref": "#/$defs/Point"
     },
+    "taken_at": {
+     "title": "Taken At",
+     "type": "number"
+    },
     "tilt": {
      "title": "Tilt",
      "type": "number"
+    },
+    "width": {
+     "title": "Width",
+     "type": "integer"
     }
    },
    "required": [
     "photo_id",
+    "taken_at",
     "position",
     "heading",
-    "tilt"
+    "tilt",
+    "width",
+    "height",
+    "focal_px"
    ],
    "title": "Look",
    "type": "object"
@@ -1876,6 +1897,32 @@
     "state"
    ],
    "title": "SearchStatus",
+   "type": "object"
+  },
+  "Seen": {
+   "additionalProperties": false,
+   "description": "What the model answered about a picture. `likelihoods` has one number for each object of the answer's list: how\nlikely the model found it that there is one (more), from its token probabilities, not a number it wrote.",
+   "properties": {
+    "answer": {
+     "additionalProperties": true,
+     "title": "Answer",
+     "type": "object"
+    },
+    "likelihoods": {
+     "default": [],
+     "items": {
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+     },
+     "title": "Likelihoods",
+     "type": "array"
+    }
+   },
+   "required": [
+    "answer"
+   ],
+   "title": "Seen",
    "type": "object"
   },
   "SeenFrom": {

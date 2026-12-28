@@ -29,7 +29,7 @@ ARCH = 9.0          # m east of the start; its opening is 3 m wide and 4 m high
 PILLARS = [(ARCH, side, 0.5, 0.5, 0.0, 0.0, 5.0) for side in (-2.0, 2.0)]
 TREE_EAST, CANOPY_UP, CANOPY_R, CANOPY_HALF = 15.0, 4.0, 1.3, 2.0  # phase4_tree.sh, 6 m; behind the opening
 CAMERA_AHEAD_M = 0.16
-FOCAL_PX = 320 / math.tan(1.0)  # 640 pixels, 2.0 radians
+FOCAL_PX = 640 / math.tan(math.radians(30))  # 1280 pixels, 60 degrees
 TOPICS = {'camera': (Image, '/camera/image_raw'), 'depth': (Image, '/camera/depth'),
           'down camera': (Image, '/down_camera/image_raw'), 'lidar points': (PointCloud2, '/lidar/points'),
           'scan': (LaserScan, '/lidar/scan')}

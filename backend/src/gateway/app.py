@@ -32,6 +32,7 @@ log = logging.getLogger('gateway')
 BODY_LIMIT = 100 * 1024
 PHOTO_LIMIT = 15 * 1024 * 1024
 TELEMETRY_EVERY_S = 0.5
+MEASURE_PITCHES = (None, -5, -15)  # as it points now, then until the whole tree is in view; the camera sees 36 degrees of height
 
 
 class Refused(Exception):
@@ -45,9 +46,19 @@ class Refused(Exception):
 # --- Steps of a mission ---------------------------------------------------------------------
 
 async def measure_target(tools, target):
-    """Measure the target in view once any climb has finished."""
+    """Measure the target ahead once any climb has finished."""
     await tools.drone.wait_for_climb()
-    m = await tools.companion.measure()
+    for pitch in MEASURE_PITCHES:
+        if pitch is not None:
+            await tools.drone.point_gimbal(pitch, 0)
+            await asyncio.sleep(1.5)
+        try:
+            m = await tools.companion.measure(5)
+            break
+        except RuntimeError as error:
+            problem = error
+    else:
+        raise problem
     return {'status': 'TARGET_MEASURED', 'target': target, 'estimatedHeightMeters': m['estimated_height_meters'],
             'distanceMeters': m.get('distance_meters'), 'confidence': m.get('confidence')}
 
