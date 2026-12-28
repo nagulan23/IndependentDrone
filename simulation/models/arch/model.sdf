@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One mesh with a hole: whatever sees only its outline would see a wall. The lidar needs the collision
+     shape, the cameras the visual. A mesh needs normals (vn) or the physics engine crashes on it. -->
+<sdf version="1.9">
+  <model name="arch">
+    <static>true</static>
+    <link name="link">
+      <collision name="arch">
+        <geometry><mesh><uri>model://arch/meshes/arch.obj</uri></mesh></geometry>
+      </collision>
+      <visual name="arch">
+        <geometry><mesh><uri>model://arch/meshes/arch.obj</uri></mesh></geometry>
+        <material><ambient>.7 .6 .5 1</ambient><diffuse>.7 .6 .5 1</diffuse></material>
+      </visual>
+    </link>
+  </model>
+</sdf>

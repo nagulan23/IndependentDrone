@@ -187,19 +187,8 @@
           </contact>
         </surface>
       </collision>
-      <visual name='cgo3_camera_visual'>
-        <geometry>
-          <mesh>
-          <scale>0.001 0.001 0.001</scale>
-            <uri>model://gimbal/meshes/cgo3_camera_remeshed_v1.stl</uri>
-          </mesh>
-        </geometry>
-        <material>
-          <ambient>.175 .175 .175 1.0</ambient>
-          <diffuse>.175 .175 .175 1.0</diffuse>
-          <specular>.175 .175 .175 1.0</specular>
-        </material>
-      </visual>
+      <!-- No visual for the camera's housing: the depth camera sits inside it, and Ogre 1 draws the
+           inside of a mesh in a depth picture (not in a colour one) and ignores visibility masks. -->
 
       <sensor name="camera_imu" type="imu">
         <gz_frame_id>camera_link</gz_frame_id>
@@ -277,6 +266,27 @@
           <clip>
             <near>0.05</near>
             <far>300</far>
+          </clip>
+        </camera>
+        <always_on>1</always_on>
+        <update_rate>10</update_rate>
+      </sensor>
+
+      <!-- Depth with the same view and size as the camera above, so pixel for pixel the same. -->
+      <sensor name="depth_camera" type="depth_camera">
+        <gz_frame_id>camera_link</gz_frame_id>
+        <topic>companion/depth/image</topic>
+        <pose>-0.0412 0 -0.162 0 0 3.14</pose>
+        <camera>
+          <horizontal_fov>2.0</horizontal_fov>
+          <image>
+            <format>R_FLOAT32</format>
+            <width>640</width>
+            <height>480</height>
+          </image>
+          <clip>
+            <near>0.1</near>
+            <far>30</far>
           </clip>
         </camera>
         <always_on>1</always_on>

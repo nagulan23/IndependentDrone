@@ -16,4 +16,6 @@ for _ in 1 2 3 4 5; do pgrep -f 'gz sim|bin/px4' >/dev/null || break; sleep 1; d
 if pgrep -af 'gz sim|bin/px4'; then
   echo "[phase1] The processes above are still running" >&2; exit 1
 fi
+# The nodes are killed, so they leave their shared memory behind (25 MB each). This frees what has no owner.
+(source /opt/ros/humble/setup.bash; timeout 20 fastdds shm clean) >/dev/null 2>&1 || echo "[phase1] Could not free old shared memory" >&2
 echo "[phase1] Stopped"

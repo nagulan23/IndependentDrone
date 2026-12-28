@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ROS 2's transport (Fast DDS) for this VM, read through FASTRTPS_DEFAULT_PROFILES_FILE (phase1_env.sh).
+     A picture is 1.2 MB, but the shared memory Fast DDS takes by default is 0.5 MB, so pieces are lost and sent again
+     later. Here a sender has room for 20 pictures, and a picture goes in one piece. -->
+<profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
+  <transport_descriptors>
+    <transport_descriptor>
+      <transport_id>big_shared_memory</transport_id>
+      <type>SHM</type>
+      <segment_size>25165824</segment_size>
+      <maxMessageSize>2097152</maxMessageSize>
+    </transport_descriptor>
+    <transport_descriptor>
+      <transport_id>udp</transport_id>
+      <type>UDPv4</type>
+    </transport_descriptor>
+  </transport_descriptors>
+  <participant profile_name="big_pictures" is_default_profile="true">
+    <rtps>
+      <userTransports>
+        <transport_id>big_shared_memory</transport_id>
+        <transport_id>udp</transport_id>
+      </userTransports>
+      <useBuiltinTransports>false</useBuiltinTransports>
+    </rtps>
+  </participant>
+</profiles>

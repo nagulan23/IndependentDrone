@@ -1,12 +1,42 @@
-"""A pretend 2D lidar for the simulation. No ROS or Gazebo imports.
+"""The lidar's 3D points as the level ring the safety supervisor reads. No ROS or Gazebo imports.
 
-The Gazebo lidar needs the Ogre 2 renderer, which crashes on this VM, so the simulation
-computes the scan from the shapes in the world instead. The obstacle guard only reads a
-LaserScan, so on a real drone a real lidar replaces this node and nothing else changes.
+The lidar leans with the drone, so one of its own rings would hit the ground whenever the drone
+speeds up or brakes. level_scan() undoes the lean and keeps what is at the drone's own height.
+ray_box() and scan() are the pretend lidar of the unit tests.
 """
 import math
 
+import numpy as np
+
 INF = float('inf')
+ANGLE_DEG, COUNT = 135, 271  # one range per degree
+RANGE_MIN, RANGE_MAX = 0.1, 30.0
+BAND_M = 0.5        # above and below the drone; the rings are 1 m apart at 30 m
+GROUND_M = 0.3      # nothing this close to the ground counts,
+GROUND_SLOPE = 0.05  # and more with distance: an attitude that is 3 degrees off lifts the ground
+
+
+def level_scan(points, q, height):
+    """Horizontal distances (inf when nothing is there), one per degree, counter-clockwise from the nose.
+
+    points: N x 3, forward, left and up from the drone, in its own leaning frame.
+    q: PX4's attitude (w, x, y, z). height: metres above the ground.
+    """
+    ranges = np.full(COUNT, INF)
+    points = np.asarray(points, float).reshape(-1, 3)
+    x, y, z = (points[np.isfinite(points).all(axis=1)] * (1, -1, -1)).T  # forward, right, down
+    qw, qx, qy, qz = (float(v) for v in q)
+    north = (1 - 2 * (qy * qy + qz * qz)) * x + 2 * (qx * qy - qw * qz) * y + 2 * (qx * qz + qw * qy) * z
+    east = 2 * (qx * qy + qw * qz) * x + (1 - 2 * (qx * qx + qz * qz)) * y + 2 * (qy * qz - qw * qx) * z
+    up = -(2 * (qx * qz - qw * qy) * x + 2 * (qy * qz + qw * qx) * y + (1 - 2 * (qx * qx + qy * qy)) * z)
+    heading = math.atan2(2 * (qw * qz + qx * qy), 1 - 2 * (qy * qy + qz * qz))
+    far = np.hypot(north, east)
+    angle = (heading - np.arctan2(east, north) + math.pi) % (2 * math.pi) - math.pi
+    index = np.rint(np.degrees(angle)).astype(int) + ANGLE_DEG
+    keep = ((np.abs(up) <= BAND_M) & (height + up > GROUND_M + GROUND_SLOPE * far)
+            & (far >= RANGE_MIN) & (far <= RANGE_MAX) & (index >= 0) & (index < COUNT))
+    np.minimum.at(ranges, index[keep], far[keep])
+    return ranges.tolist()
 
 
 def ray_box(ox, oy, dx, dy, box):

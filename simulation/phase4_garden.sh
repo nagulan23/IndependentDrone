@@ -37,7 +37,7 @@ import sys
 name, kind, color, x, y = sys.argv[1:]
 rgb = {'red': '.85 .05 .05 1', 'blue': '.05 .1 .85 1'}[color]
 def vis(n, pose, geom, mat):
-    return f'<visual name="{n}"><pose>{pose}</pose><geometry>{geom}</geometry><material><ambient>{mat}</ambient><diffuse>{mat}</diffuse></material></visual>'
+    return f'<visual name="{n}"><pose>{pose}</pose><geometry>{geom}</geometry><material><ambient>{mat}</ambient><diffuse>{mat}</diffuse></material></visual><collision name="{n}"><pose>{pose}</pose><geometry>{geom}</geometry></collision>'
 if kind == 'car':  # about 45 x 25 cm, the size of a big RC car
     parts = [vis('body', '0 0 .06 0 0 0', '<box><size>.45 .25 .08</size></box>', rgb),
              vis('cabin', '-.03 0 .12 0 0 0', '<box><size>.2 .2 .06</size></box>', rgb)]

@@ -19,6 +19,8 @@ export PX4_PARAM_NAV_DLL_ACT=2 PX4_PARAM_COM_DL_LOSS_T=5   # no ground station f
 export PX4_PARAM_RTL_RETURN_ALT=20  # the way home stays under the height limit
 # A battery that lasts 20 minutes and really runs out; PX4's simulated one stops at 50%.
 export PX4_PARAM_SIM_BAT_DRAIN=1200 PX4_PARAM_SIM_BAT_MIN_PCT=0
+# Room for whole pictures between the ROS 2 nodes; without it they arrive in bursts, once a second.
+export FASTRTPS_DEFAULT_PROFILES_FILE="$REPO_DIR/simulation/fastdds.xml"
 export PATH="${HOME}/.local/bin:${PATH}"
 export LD_LIBRARY_PATH="${HOME}/.local/lib:${LD_LIBRARY_PATH:-}"
 

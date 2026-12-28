@@ -1,7 +1,7 @@
 """Print the SDF of one realistic test object: lawn, van, person or house.
 
 Usage: phase5_objects.py <name> <east> <north> [heading_degrees]
-Built from boxes, cylinders and ellipsoids only: the simulated lidar sees those, not meshes.
+Built from boxes, cylinders and ellipsoids. The lidar sees the collision shape each part gets.
 Each object faces +x before the heading is applied; the house's doors are on its +x side.
 """
 import math
@@ -14,11 +14,12 @@ class Model:
     def __init__(self):
         self.parts = []
 
-    def add(self, geometry, at, colour, turn=(0, 0, 0)):
+    def add(self, geometry, at, colour, turn=(0, 0, 0), collision=None):
         pose = ' '.join(f'{v:.4f}' for v in (*at, *(math.radians(a) for a in turn)))
         self.parts.append(
             f'<visual name="p{len(self.parts)}"><pose>{pose}</pose><geometry>{geometry}</geometry>'
-            f'<material><ambient>{colour}</ambient><diffuse>{colour}</diffuse></material></visual>')
+            f'<material><ambient>{colour}</ambient><diffuse>{colour}</diffuse></material></visual>'
+            f'<collision name="p{len(self.parts)}"><pose>{pose}</pose><geometry>{collision or geometry}</geometry></collision>')
 
     def box(self, size, at, colour, turn=(0, 0, 0)):
         self.add('<box><size>{} {} {}</size></box>'.format(*size), at, colour, turn)
@@ -27,7 +28,9 @@ class Model:
         self.add(f'<cylinder><radius>{radius}</radius><length>{length}</length></cylinder>', at, colour, turn)
 
     def ellipsoid(self, radii, at, colour, turn=(0, 0, 0)):
-        self.add('<ellipsoid><radii>{} {} {}</radii></ellipsoid>'.format(*radii), at, colour, turn)
+        # The lidar reads the far side of an ellipsoid on some rays, but not of a mesh.
+        self.add('<ellipsoid><radii>{} {} {}</radii></ellipsoid>'.format(*radii), at, colour, turn,
+                 '<mesh><uri>model://ball/meshes/ball.obj</uri><scale>{} {} {}</scale></mesh>'.format(*radii))
 
 
 def lawn(m):
