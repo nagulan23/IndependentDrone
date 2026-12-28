@@ -46,7 +46,7 @@ async def test_sweeps_the_gimbal_until_the_car_shows_up_then_flies_over_it():
     result = await hover_over_car(s, s, **FAST)
     assert result['status'] == 'HOVERING_OVER_CAR'
     assert result['offsetMeters'] < 0.4
-    assert [yaw for _, yaw in s.gimbal[:4]] == [0, 45, -45, 90]
+    assert s.gimbal[:5] == [(-90, 0), (-20, 0), (-20, 45), (-20, -45), (-20, 90)]
     assert s.moves >= 2
 
 
@@ -54,6 +54,35 @@ async def test_looks_straight_down_once_it_is_close():
     s = Scene()
     await hover_over_car(s, s, **FAST)
     assert s.gimbal[-1] == (-90, 0)
+
+
+async def test_looks_below_before_it_looks_around():
+    s = Scene(visible_from_yaw=0, start_offset=.1)
+    await hover_over_car(s, s, **FAST)
+    assert set(s.gimbal[:1] + s.gimbal[-1:]) == {(-90, 0)} and (-20, 0) not in s.gimbal
+
+
+async def test_keeps_the_camera_on_the_car_until_it_is_in_view_from_above():
+    s = Scene(visible_from_yaw=0, start_offset=2.4)  # 2.4 m, then 0.96 m
+    await hover_over_car(s, s, **FAST)
+    assert s.gimbal[1:3] == [(-25, 90), (-25, 90)] and s.gimbal[-1] == (-90, 0)
+
+
+async def test_goes_back_over_a_car_that_slipped_out_of_view():
+    s = Scene(visible_from_yaw=0, start_offset=5)
+    see, places = s.car, []
+
+    async def car():
+        if s.moves == 1:  # after the first flight only looking down finds it again
+            return {'detected': False, 'age_ms': 10} if s.gimbal[-1] != (-90, 0) else await see()
+        return await see()
+
+    async def fly_to(latitude, longitude, altitude):
+        places.append(round((latitude - 47) * 111320, 1))
+        await Scene.fly_to(s, latitude, longitude, altitude)
+    s.car, s.fly_to = car, fly_to
+    result = await hover_over_car(s, s, return_after=.005, **FAST)
+    assert result['status'] == 'HOVERING_OVER_CAR' and places[:2] == [5, 5]
 
 
 async def test_gives_up_with_a_clear_message_when_there_is_no_red_car():

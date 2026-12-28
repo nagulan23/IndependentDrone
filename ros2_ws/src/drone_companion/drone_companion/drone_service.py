@@ -1,4 +1,4 @@
-"""The drone service (CONTRACT.md, "Drone service"): move, aim and state for the Mac, over HTTP on port 8100.
+"""The drone service (CONTRACT.md, "Drone service"): move, aim, photos and state for the Mac, over HTTP on port 8100.
 
 It has no link to PX4. Every movement goes to the supervisor on this computer, which trims, refuses
 or stops it. A movement's request is answered when it has ended. Every request counts as a sign of
@@ -7,6 +7,8 @@ life from the Mac, so while a movement runs the Mac asks for GET /state at least
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import math
+import re
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -16,7 +18,7 @@ SUPERVISOR = 'http://127.0.0.1:8101'
 SKILL_TIMEOUT_S = 90.0
 TILT_TIMEOUT_S = 6.0
 STOP_TIMEOUT_S = 10.0
-FIELDS = {'/fly': {'point', 'face'}, '/move': {'forward', 'right', 'up'}, '/aim': {'heading', 'tilt'}}
+FIELDS = {'/fly': {'point', 'face'}, '/move': {'forward', 'right', 'up'}, '/aim': {'heading', 'tilt'}, '/look': set()}
 
 
 class Failed(Exception):
@@ -45,8 +47,9 @@ def place(value, name):
 
 class DroneService:
 
-    def __init__(self, supervisor=SUPERVISOR, poll=0.1):
+    def __init__(self, supervisor=SUPERVISOR, poll=0.1, camera=None):
         self.supervisor = supervisor
+        self.camera = camera  # a PhotoNode
         self.poll = poll
 
     def ask(self, method, path, body=None):
@@ -61,16 +64,22 @@ class DroneService:
             raise lost('the safety supervisor does not answer') from None
 
     def handle(self, method, path, body):
-        """One request from the Mac; gives the answer or raises Failed."""
+        """One request from the Mac; gives the answer (bytes for a picture) or raises Failed."""
         self.ask('POST', '/contact', {})
         if (method, path) == ('GET', '/state'):
             flight = self.flight()
             return {k: flight[k] for k in ('battery_percent', 'minutes_left', 'position', 'limits')}
+        file = re.fullmatch(r'/photos/(\d+)(\.jpg|/depth\.png)', path)
+        if method == 'GET' and file:
+            data = self.camera and self.camera.store.get(*file.groups())
+            if not data:
+                raise Failed(404, {'error': 'no such photo; only the last ones are kept'})
+            return data
         if method != 'POST' or path not in FIELDS:
             raise Failed(404, {'error': 'not found'})
         if not isinstance(body, dict) or set(body) - FIELDS[path]:
-            raise Failed(400, {'error': f'{path} takes only {", ".join(sorted(FIELDS[path]))}'})
-        return {'/fly': self.fly, '/move': self.move, '/aim': self.aim}[path](body)
+            raise Failed(400, {'error': f'{path} takes only {", ".join(sorted(FIELDS[path])) or "an empty body"}'})
+        return {'/fly': self.fly, '/move': self.move, '/aim': self.aim, '/look': self.look}[path](body)
 
     def flight(self):
         flight = self.ask('GET', '/flight')
@@ -116,6 +125,12 @@ class DroneService:
             time.sleep(self.poll)
         return {}
 
+    def look(self, body):
+        photo = self.camera.take() if self.camera else 'the drone service runs without a camera'
+        if isinstance(photo, str):
+            raise lost(photo)
+        return photo
+
     def go(self, point, face):
         end = time.monotonic() + STOP_TIMEOUT_S
         while self.flight()['stopping'] and time.monotonic() < end:  # the supervisor refuses until it is done
@@ -148,9 +163,11 @@ def make_handler(service):
                 status, reply = 200, service.handle(self.command, self.path, body)
             except Failed as failed:
                 status, reply = failed.status, failed.body
-            data = json.dumps(reply).encode()
+            data, kind = json.dumps(reply).encode() if isinstance(reply, dict) else reply, 'application/json'
+            if data is reply:
+                kind = 'image/png' if self.path.endswith('.png') else 'image/jpeg'
             self.send_response(status)
-            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Type', kind)
             self.send_header('Content-Length', str(len(data)))
             self.end_headers()
             self.wfile.write(data)
@@ -164,8 +181,14 @@ def make_handler(service):
 
 
 def main():
+    import rclpy  # not needed by the tests
+    from drone_companion.photo_node import PhotoNode
+    rclpy.init()
+    camera = PhotoNode()
+    server = ThreadingHTTPServer(('0.0.0.0', PORT), make_handler(DroneService(camera=camera)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
     print(f'Drone service on port {PORT}', flush=True)
-    ThreadingHTTPServer(('0.0.0.0', PORT), make_handler(DroneService())).serve_forever()
+    rclpy.spin(camera)
 
 
 if __name__ == '__main__':

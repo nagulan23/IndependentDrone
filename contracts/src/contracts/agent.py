@@ -47,7 +47,7 @@ class Photo(Message):
     """The JPEG and the depth image stay with the skill runtime."""
     id: str
     taken_at: float  # seconds since 1970
-    position: Point
+    position: Point  # the camera's
     heading: Bearing
     tilt: float
     width: int
@@ -255,10 +255,17 @@ class Decision(Message):
     program: str
 
 
+class Seen(Message):
+    """What the model answered about a picture. `likelihoods` has one number for each object of the answer's list: how
+    likely the model found it that there is one (more), from its token probabilities, not a number it wrote."""
+    answer: dict[str, Any]
+    likelihoods: list[Annotated[float, Field(ge=0, le=1)]] = []
+
+
 @runtime_checkable
 class ModelClient(Protocol):
     async def decide(self, summary: str) -> Decision: ...
-    async def see(self, image: bytes, question: str, schema: dict[str, Any]) -> dict[str, Any]: ...
+    async def see(self, image: bytes, question: str, schema: dict[str, Any]) -> Seen: ...
     async def write(self, record: str) -> str: ...
 
 
@@ -282,10 +289,15 @@ class AimAt(Message):
 
 
 class Look(Message):
+    """A photo and the camera's place when it was taken; the files are fetched by its id."""
     photo_id: str
-    position: Point
+    taken_at: float
+    position: Point  # the camera's, not the drone's centre
     heading: Bearing
     tilt: float
+    width: int
+    height: int
+    focal_px: float
 
 
 class ServiceError(Message):
@@ -308,7 +320,8 @@ class DroneService(Protocol):
     async def move(self, command: Move) -> None: ...
     async def aim(self, command: AimAt) -> None: ...
     async def look(self) -> Look: ...
-    async def photo(self, photo_id: str) -> bytes: ...
+    async def photo(self, photo_id: str) -> bytes: ...  # JPEG
+    async def depth(self, photo_id: str) -> bytes: ...  # PNG, 16 bits, millimetres along the camera's axis, 0 is unknown
     async def state(self) -> State: ...
 
 

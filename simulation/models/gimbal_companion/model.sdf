@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <sdf version='1.9'>
-  <!-- Copy of PX4's gimbal model (BSD-3) with a smaller, slower camera that suits the VM.
+  <!-- Copy of PX4's gimbal model (BSD-3) with a slower camera that suits the VM, and a depth camera beside it.
        Meshes still come from model://gimbal in the PX4 checkout. -->
   <model name='gimbal_companion'>
     <self_collide>false</self_collide>
@@ -256,12 +256,11 @@
         <topic>companion/camera/image</topic>
         <pose>-0.0412 0 -0.162 0 0 3.14</pose>
         <camera>
-          <horizontal_fov>2.0</horizontal_fov>
+          <horizontal_fov>1.0472</horizontal_fov>
           <image>
             <format>R8G8B8</format>
-            <format>R8G8B8</format>
-            <width>640</width>
-            <height>480</height>
+            <width>1280</width>
+            <height>720</height>
           </image>
           <clip>
             <near>0.05</near>
@@ -278,11 +277,11 @@
         <topic>companion/depth/image</topic>
         <pose>-0.0412 0 -0.162 0 0 3.14</pose>
         <camera>
-          <horizontal_fov>2.0</horizontal_fov>
+          <horizontal_fov>1.0472</horizontal_fov>
           <image>
             <format>R_FLOAT32</format>
-            <width>640</width>
-            <height>480</height>
+            <width>1280</width>
+            <height>720</height>
           </image>
           <clip>
             <near>0.1</near>

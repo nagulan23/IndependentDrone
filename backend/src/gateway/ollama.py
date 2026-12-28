@@ -9,7 +9,8 @@ def ollama_host():
     return os.environ.get('OLLAMA_HOST') or 'http://localhost:11434'
 
 
-async def chat(model, prompt, *, system=None, images=None, format=None, logprobs=False, max_tokens=512, timeout=120.0):
+async def chat(model, prompt, *, system=None, images=None, format=None, logprobs=False, max_tokens=512, timeout=120.0,
+               think=None, context=4096):
     """One chat turn. Returns (text, logprobs). `images` are base64 strings."""
     message = {'role': 'user', 'content': prompt}
     if images:
@@ -17,13 +18,15 @@ async def chat(model, prompt, *, system=None, images=None, format=None, logprobs
     request = {
         'model': model, 'stream': False,
         'messages': [*([{'role': 'system', 'content': system}] if system else []), message],
-        'options': {'temperature': 0, 'seed': 1, 'num_ctx': 4096, 'num_predict': max_tokens},
+        # Some models come with a penalty for repeating themselves, which spoils numbers and JSON.
+        'options': {'temperature': 0, 'seed': 1, 'presence_penalty': 0, 'num_ctx': context, 'num_predict': max_tokens},
     }
     # Models that reason first (Qwen 3, Gemma 4) would spend the token limit thinking and answer
-    # nothing. OLLAMA_THINK=false turns that off; unset leaves each model's own default.
-    think = os.environ.get('OLLAMA_THINK')
+    # nothing. think=False or OLLAMA_THINK=false turns that off; unset leaves each model's own default.
+    if think is None and 'OLLAMA_THINK' in os.environ:
+        think = os.environ['OLLAMA_THINK'] != 'false'
     if think is not None:
-        request['think'] = think != 'false'
+        request['think'] = think
     if format:
         request['format'] = format
     if logprobs:
