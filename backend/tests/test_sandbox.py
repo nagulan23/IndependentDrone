@@ -86,7 +86,7 @@ async def test_computing_adds_up_between_skill_calls(sandbox):
     ('judge("open?", find("a"))', 'this is a list'),
     ('find("a")[0].colour', 'has no attribute `colour`'),
     ('if find("a")[0].recess_m > 1:\n    look()', 'not supported'),  # it can be None
-    ('done("no")', 'evidence'),
+    ('done()', 'answer'),
     ('if (', 'EOF'),
     ('def look() -> Photo:\n    ...\nlook()', 'look: already there'),
 ])
@@ -193,3 +193,17 @@ def test_the_program_sees_every_skill_of_the_contract():
     names = {n for n in vars(Skills) if not n.startswith('_')}
     assert names == set(SKILLS) and all(f'def {n}(' in STUBS and f'def {n}(' in PRELUDE for n in names)
     assert all(doc for _, _, doc in SKILLS.values())
+
+
+async def test_evidence_may_be_one_thing_a_photo_or_nothing(sandbox):
+    for given, count in (('find("a")[0]', 1), ('look()', 1), ('[look(), None]', 1), ('None', 0)):
+        assert await sandbox.check(f'done("x", {given})') == []
+        assert len((await run(sandbox, f'done("x", {given})')).findings.evidence) == count
+
+
+@pytest.mark.parametrize('program, advice', [
+    ('dog = find("dog")\nif dog:\n    dog = max(dog, key=lambda d: d.confidence)\ndone("x", [dog] if dog else [], [])', 'without [ ] around it'),
+    ('find("door", Photo(position=Point(1, 2, 3), heading=0, tilt=0))', 'only made by look()'),
+])
+async def test_the_advice_fits_the_mistake(sandbox, program, advice):
+    assert advice in (await sandbox.check(program))[0]

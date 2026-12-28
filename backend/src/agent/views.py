@@ -33,6 +33,15 @@ def ring(target: Sighting, distance: float, heights: list[float], count: int) ->
     return [View(point=around(target, distance, 360 * i / count, height), aim=middle) for height in heights for i in range(count)]
 
 
+OPEN_QUESTION = re.compile(r'\s*(how|what|which|where|who|when|why)\b', re.I)
+
+
+def yes_or_no(question: str):
+    """A model asks `judge` for sizes too, and then reports a "yes" as metres."""
+    if OPEN_QUESTION.match(question):
+        raise ValueError(f'"{question}" is no yes-or-no question; sizes, heights and places are in the fields of a sighting')
+
+
 STRETCH = re.compile(r'(-?\d+(?:\.\d+)?)\s*(?:m\b|met(?:er|re)s?\b)?\s*(north|south|east|west)?')
 
 
@@ -49,6 +58,8 @@ def stretch(words: str, plus: str, minus: str) -> tuple[float, float]:
 
 
 def rectangle(north_south: str, east_west: str) -> Area:
+    if re.search('east|west', north_south.lower()) and re.search('north|south', east_west.lower()):
+        north_south, east_west = east_west, north_south  # the words say which is which
     south, north = stretch(north_south, 'north', 'south')
     west, east = stretch(east_west, 'east', 'west')
     return Area(outline=[Point(north=n, east=e, up=0) for n, e in ((south, west), (south, east), (north, east), (north, west))])

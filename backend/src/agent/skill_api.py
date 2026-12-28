@@ -26,10 +26,13 @@ NOTES = {
     'Point': 'metres from the start: south and west are negative, up is the height',
     'Heading': '0 is north, 90 is east',
     'Tilt': '0 is level, -90 straight down',
-    'Sighting': 'one thing that was found; up is its middle, top_m the height of its top, size_m its larger side, all in metres; '
+    'Sighting': 'one thing that was found; up is the height of its middle, top_m is how tall it stands, size_m its larger side, all in metres; '
                 'recess_m over 0.3 is an opening one can see into, None is unknown; cut_off: only part of it was in the photo',
+    'Photo': 'comes only from look()',
     'Area': 'the corners, in order',
 }
+# Left out of the list the model reads, to keep it short; a program may still use them.
+UNLISTED = {'Limits': None, 'SeenFrom': None, 'State': {'limits'}, 'Photo': {'id', 'taken_at', 'width', 'height'}, 'Sighting': {'id', 'photo', 'seen_from'}}
 
 
 def spell(hint):
@@ -91,9 +94,16 @@ def listing():
         lines.append(f'- {head(name, typed=True)[4:-1]}: {doc}'.replace(' -> None', '').replace('NoReturn', 'ends the program'))
     lines += ['', 'Types:']
     for model in TYPES:
+        unlisted = UNLISTED.get(model.__name__, ())
+        if unlisted is None:
+            continue
         note = NOTES.get(model.__name__)
-        lines.append(f'- {model.__name__}({", ".join(f"{n}: {t}" for n, t, _ in fields(model))})' + (f': {note}' if note else ''))
-    lines += ['', 'Errors: Blocked, LimitReached, TooDark and Lost, all of them a SkillError. str(error) says why the skill could not finish.']
+        lines.append(f'- {model.__name__}({", ".join(f"{n}: {t}" for n, t, _ in fields(model) if n not in unlisted)})' + (f': {note}' if note else ''))
+    lines += ['', 'Errors, all of them a SkillError; str(error) says why the skill could not finish. One that is not caught ends the program:',
+              '- Blocked: something is in the way. From skills that fly.',
+              '- LimitReached: too far or battery low, from skills that fly; too many photos or too small an object, from sweep(); '
+              'too little ground seen, from area().',
+              '- TooDark: from find(). Lost: no contact or position, or not in the air, from skills that fly or take a photo.']
     return '\n'.join(lines) + '\n'
 
 

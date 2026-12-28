@@ -14,7 +14,8 @@ from .writing import read_answer, RULES
 # Enough for a photo (about 900 tokens), the question and the answer. The 4B takes 4.3 GB with it and 7.2 GB with 8192,
 # which made the Mac swap until the VM froze.
 CONTEXT = 4096
-PROGRAM_TOKENS = 900
+PROGRAM_TOKENS = 750
+AGAIN = .7  # the temperature after a refused program; Qwen's model card gives it for answers without thinking
 # Ollama's MLX runner keeps the state of earlier prompts: 25 programs took it from 4 to 12 GB, on a Mac of 16 GB that also
 # runs the VM. Above this it is unloaded after an answer, and the next call loads it again (about 4 s).
 MOST_GB = 6.5
@@ -49,10 +50,12 @@ class LocalModel:
         except (httpx.HTTPError, ValueError):
             pass  # the answer is there; the next call says if Ollama is gone
 
-    async def decide(self, summary: str) -> Decision:
-        """A program for a request, with the words that go with it. Raises ValueError when the answer has no program."""
+    async def decide(self, summary: str, attempt: int = 0) -> Decision:
+        """A program for a request, with the words that go with it. The first is the likeliest; after a refused one it is
+        drawn with some chance, or the same mistake comes back word for word. Raises ValueError when the answer has no program."""
         began = time.monotonic()
-        text, _ = await chat(self.name, summary, system=RULES, max_tokens=PROGRAM_TOKENS, think=False, context=CONTEXT)
+        text, _ = await chat(self.name, summary, system=RULES, max_tokens=PROGRAM_TOKENS, think=False, context=CONTEXT,
+                             temperature=AGAIN if attempt else 0, seed=1 + attempt)
         self.seconds.append(time.monotonic() - began)
         await self._stay_small()
         return read_answer(text)

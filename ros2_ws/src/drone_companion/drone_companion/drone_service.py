@@ -1,4 +1,4 @@
-"""The drone service (CONTRACT.md, "Drone service"): move, aim, photos and state for the Mac, over HTTP on port 8100.
+"""The drone service (CONTRACT.md, "Drone service"): take off, land, move, aim, photos and state for the Mac, over HTTP on port 8100.
 
 It has no link to PX4. Every movement goes to the supervisor on this computer, which trims, refuses
 or stops it. A movement's request is answered when it has ended. Every request counts as a sign of
@@ -18,7 +18,7 @@ SUPERVISOR = 'http://127.0.0.1:8101'
 SKILL_TIMEOUT_S = 90.0
 TILT_TIMEOUT_S = 6.0
 STOP_TIMEOUT_S = 10.0
-FIELDS = {'/fly': {'point', 'face'}, '/move': {'forward', 'right', 'up'}, '/aim': {'heading', 'tilt'}, '/look': set()}
+FIELDS = {'/take_off': {'up'}, '/land': set(), '/fly': {'point', 'face'}, '/move': {'forward', 'right', 'up'}, '/aim': {'heading', 'tilt'}, '/look': set()}
 
 
 class Failed(Exception):
@@ -68,7 +68,7 @@ class DroneService:
         self.ask('POST', '/contact', {})
         if (method, path) == ('GET', '/state'):
             flight = self.flight()
-            return {k: flight[k] for k in ('battery_percent', 'minutes_left', 'position', 'limits')}
+            return {k: flight[k] for k in ('battery_percent', 'minutes_left', 'flying', 'position', 'limits')}
         file = re.fullmatch(r'/photos/(\d+)(\.jpg|/depth\.png)', path)
         if method == 'GET' and file:
             data = self.camera and self.camera.store.get(*file.groups())
@@ -79,7 +79,7 @@ class DroneService:
             raise Failed(404, {'error': 'not found'})
         if not isinstance(body, dict) or set(body) - FIELDS[path]:
             raise Failed(400, {'error': f'{path} takes only {", ".join(sorted(FIELDS[path])) or "an empty body"}'})
-        return {'/fly': self.fly, '/move': self.move, '/aim': self.aim, '/look': self.look}[path](body)
+        return {'/take_off': self.take_off, '/land': self.land, '/fly': self.fly, '/move': self.move, '/aim': self.aim, '/look': self.look}[path](body)
 
     def flight(self):
         flight = self.ask('GET', '/flight')
@@ -87,22 +87,28 @@ class DroneService:
             raise lost('PX4 gives no position or battery yet')
         return flight
 
+    def take_off(self, body):
+        return self.go('/take_off', up=number(body.get('up'), 'up'))
+
+    def land(self, body):
+        return self.go('/land')
+
     def fly(self, body):
         point = place(body.get('point'), 'point')
         face = None
         if body.get('face') is not None:
             to = place(body['face'], 'face')
             face = math.degrees(math.atan2(to['east'] - point['east'], to['north'] - point['north'])) % 360
-        return self.go(point, face)
+        return self.go('/fly', point=point, face=face)
 
     def move(self, body):
         """Forward, right and up from here; the nose ends where it was."""
         forward, right, up = (number(body.get(k, 0), k) for k in ('forward', 'right', 'up'))
         flight = self.flight()
         here, turn = flight['position'], math.radians(flight['heading'])
-        return self.go({'north': here['north'] + forward * math.cos(turn) - right * math.sin(turn),
+        return self.go('/fly', point={'north': here['north'] + forward * math.cos(turn) - right * math.sin(turn),
                         'east': here['east'] + forward * math.sin(turn) + right * math.cos(turn),
-                        'up': here['up'] + up}, flight['heading'])
+                        'up': here['up'] + up}, face=flight['heading'])
 
     def aim(self, body):
         """The drone turns, the gimbal tilts. What is left out or null stays as it is."""
@@ -114,7 +120,7 @@ class DroneService:
         if tilt is not None:
             self.ask('POST', '/tilt', {'tilt': tilt})
         if heading is not None:
-            self.go(self.flight()['position'], heading)
+            self.go('/fly', point=self.flight()['position'], face=heading)
         end = time.monotonic() + TILT_TIMEOUT_S
         while tilt is not None:
             now = self.flight()['tilt']
@@ -131,11 +137,11 @@ class DroneService:
             raise lost(photo)
         return photo
 
-    def go(self, point, face):
+    def go(self, path, **where):
         end = time.monotonic() + STOP_TIMEOUT_S
         while self.flight()['stopping'] and time.monotonic() < end:  # the supervisor refuses until it is done
             time.sleep(self.poll)
-        id = self.ask('POST', '/fly', {'point': point, 'face': face})['id']
+        id = self.ask('POST', path, where)['id']
         end = time.monotonic() + SKILL_TIMEOUT_S
         while time.monotonic() < end:
             flight = self.ask('GET', '/flight')
@@ -148,7 +154,8 @@ class DroneService:
                 raise Failed(409, {'error': target['error'], 'reason': target['reason']})
             time.sleep(self.poll)
         here = self.flight()
-        self.ask('POST', '/fly', {'point': here['position'], 'face': here['heading']})  # stay here
+        if path == '/fly':
+            self.ask('POST', '/fly', {'point': here['position'], 'face': here['heading']})  # stay here
         raise lost(f'did not arrive in {SKILL_TIMEOUT_S:g} s')
 
 

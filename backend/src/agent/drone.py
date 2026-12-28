@@ -3,7 +3,7 @@ import asyncio
 from contextlib import asynccontextmanager
 import os
 
-from contracts.agent import AimAt, Blocked, Fly, LimitReached, Look, Lost, Move, ServiceError, State
+from contracts.agent import AimAt, Blocked, Fly, LimitReached, Look, Lost, Move, ServiceError, State, TakeOff
 import httpx
 
 ERRORS = {'Blocked': Blocked, 'LimitReached': LimitReached, 'Lost': Lost}
@@ -49,6 +49,12 @@ class DroneClient:
     async def _command(self, path, message):
         async with self.in_touch():
             return await self._ask('POST', path, message.model_dump() if message else {})
+
+    async def take_off(self, command: TakeOff) -> None:
+        await self._command('/take_off', command)
+
+    async def land(self) -> None:
+        await self._command('/land', None)
 
     async def fly(self, command: Fly) -> None:
         await self._command('/fly', command)

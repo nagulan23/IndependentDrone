@@ -1,10 +1,11 @@
 """Trying a program on a stand-in drone before anything flies: once where there is nothing to find, then one thing, then
-three, and three with a user who answers. The stand-in keeps the limits and plans views like the real skills.
+three, and three with a user who answers. The stand-in starts where the drone is, keeps the limits and plans views like the real skills.
 """
+import re
 from collections import Counter
 import math
 
-from contracts.agent import Area, Budgets, LimitReached, Limits, Photo, Point, ProgramResult, Reply, Sighting, State, View
+from contracts.agent import Area, Budgets, LimitReached, Limits, Lost, Photo, Point, ProgramResult, Reply, Sighting, State, Verdict, View
 from contracts.fakes import FakeSkills, inside
 
 from . import views
@@ -17,14 +18,24 @@ SAME_LOOKS = 3  # finds of one thing with the same aim from one place
 
 class Rehearsal(FakeSkills):
 
-    def __init__(self, limits: Limits, things=(), start: Point | None = None, answers=False):
+    def __init__(self, limits: Limits, things=(), start: State | None = None, answers=False):
         super().__init__(things, budgets=Budgets(skill_calls=10 ** 6))  # the sandbox counts
         self.limits, self.answers = limits, answers
-        self.position = start or Point(north=0, east=0, up=5)
+        self.position = start.position if start else Point(north=0, east=0, up=0)
+        self.flying = bool(start and start.flying)
         self.asked_too_early = None  # what known() was asked for before anything was looked for
         self.searched = []  # (what, from where, which way, tilt) of each find
 
+    def _must_fly(self):
+        if not self.flying:
+            raise Lost('the drone is on the ground; take_off(height) comes first. Add it as the first line and keep the rest and the ending as they are')
+
+    def take_off(self, height: float) -> None:
+        super().take_off(height)
+        self._fly(self.position)
+
     def _fly(self, point):
+        self._must_fly()
         limits = self.limits
         if math.hypot(point.north, point.east) > limits.home_radius_m or not inside(limits.geofence, point.north, point.east):
             raise LimitReached('that point is outside the area the drone may fly in')
@@ -44,6 +55,7 @@ class Rehearsal(FakeSkills):
 
     def aim(self, target) -> None:
         self._called('aim')
+        self._must_fly()
         if isinstance(target, tuple):
             self.heading, self.tilt = target[0] % 360, target[1]
         elif hasattr(target, 'north'):
@@ -59,6 +71,7 @@ class Rehearsal(FakeSkills):
         self.heading, self.tilt = views.aim_from(self.position, Point(north=target.north, east=target.east, up=target.up), 0)
 
     def find(self, what: str, photo: Photo | None = None) -> list[Sighting]:
+        self._must_fly()
         at = photo or self
         self.searched.append((what, at.position, at.heading, at.tilt))
         return super().find(what, photo)
@@ -67,6 +80,10 @@ class Rehearsal(FakeSkills):
         if not self.searched:
             self.asked_too_early = self.asked_too_early or what or ''
         return super().known(what)
+
+    def judge(self, question: str, about: Photo | Sighting) -> Verdict:
+        views.yes_or_no(question)
+        return super().judge(question, about)
 
     def rectangle(self, north_south: str, east_west: str) -> Area:
         self._called('rectangle')
@@ -82,7 +99,7 @@ class Rehearsal(FakeSkills):
 
     def state(self) -> State:
         self._called('state')
-        return State(battery_percent=80, minutes_left=12, position=self.position, limits=self.limits)
+        return State(battery_percent=80, minutes_left=12, flying=self.flying, position=self.position, limits=self.limits)
 
     def ask_user(self, question: str, options: list = [], wait_s: int = 120) -> Reply:
         self._called('ask_user')
@@ -95,13 +112,17 @@ CASES = {'there is nothing to find': (0, False), 'there is one thing to find': (
          'there are three things to find': (3, False), 'there are three and the user answers': (3, True)}
 
 
-async def rehearse(sandbox, program: str, limits: Limits, start: Point | None = None) -> list[tuple[str, Rehearsal, ProgramResult]]:
+async def rehearse(sandbox, program: str, limits: Limits, start: State | None = None) -> list[tuple[str, Rehearsal, ProgramResult]]:
     """Each case with the stand-in as the program left it and how the program ended."""
     out = []
     for case, (count, answers) in CASES.items():
         drone = Rehearsal(limits, THINGS[:count], start, answers)
         out.append((case, drone, await sandbox.run(program, drone)))
     return out
+
+
+STAYS_UP = 'it comes to done() without land() and is left in the air'
+NO_VALUE = re.compile(r"NameError: name '(\w+)' is not defined")
 
 
 def problems(rehearsals) -> list[str]:
@@ -119,5 +140,12 @@ def problems(rehearsals) -> list[str]:
             found.setdefault(f'it takes {len(drone.searched)} photos; {MOST_VIEWS} is the most for a mission', case)
         if not (result.event.kind == 'done' or (result.event.kind == 'checkpoint' and result.calls
                                                 and result.calls[-1].skill == 'checkpoint')):
-            found.setdefault(result.event.note, case)
+            found.setdefault(NO_VALUE.sub(r'\1 never got a value on this path; put `\1 = []` at the top, before the first if or for',
+                                          result.event.note), case)
+    ends = {case: drone.flying for case, drone, result in rehearsals if result.event.kind == 'done'}
+    lands = next((case for case, flying in ends.items() if not flying), None)
+    nothing = next(iter(CASES))
+    if lands and ends.get(nothing):
+        found.setdefault(f'{STAYS_UP}, but when {lands} it lands; put land() on '
+                         'the line right before done(), not inside an if or else', nothing)
     return [f'when {case}: {note}' for note, case in found.items()]

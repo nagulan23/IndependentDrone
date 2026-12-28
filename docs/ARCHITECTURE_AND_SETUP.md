@@ -340,7 +340,7 @@ Agreed on 2026-12-26. This is the layer that turns a typed sentence into a missi
 | Layer | Runs on | Job |
 | :-- | :-- | :-- |
 | Chat | Mac, the existing dashboard | The request, answers, questions with numbered pictures, the report; `stop` and `come home` act at once without the model |
-| Mission manager | Mac | Plan, run, redecide, report; holds the mission record and counts every budget; does take-off, return and landing itself, so no program can forget them |
+| Mission manager | Mac | Plan, run, redecide, report; holds the mission record and counts every budget. It flies nothing itself: the program takes off, chooses the heights, comes home and lands. Only when a mission fails or uses up a budget in the air does it bring the drone home |
 | Model | Mac, Ollama | One local model for writing programs, finding and judging in photos, and writing the report (three calls: `decide`, `see`, `write`) |
 | Sandbox | Mac, own process | Runs the program; no files, no network, only skills |
 | Skill runtime | Mac | Turns each skill call into flight, camera, model or chat work; places sightings on the local map; stops the program at an event |
@@ -368,9 +368,11 @@ Mac to VM is HTTP and JSON, photos as JPEG. If the Mac goes silent the superviso
 A contract is code: pydantic models in `contracts/`, JSON schemas exported from them (`contracts/schemas.json`), a fake of each piece of the agent layer (`contracts.fakes`), and a contract test on each side. Sensing and the worlds have no fake yet: they need saved frames and mission folders, which phases 13 and 16 make. A change to one goes in `CONTRACT.md` in the same change.
 
 ### 5.3 Skills
-Seventeen skills; none names a kind of object (what to look for is plain words from the model). Signatures and types are in `CONTRACT.md`.
+Nineteen skills; none names a kind of object (what to look for is plain words from the model). Signatures and types are in `CONTRACT.md`.
 | Skill | What it does |
 | :-- | :-- |
+| `take_off(height)` | Leaves the ground and climbs to the height the program chose |
+| `land()` | Lands where the drone is |
 | `go_to(point, face=None)` | Climbs to a clear height, flies level, comes down at a point or view, and aims |
 | `move(forward, right, up)` | Short move relative to where the drone faces |
 | `aim(target)` | Turns the drone to a heading, tilts the gimbal up or down, or both; the skill splits the request |
@@ -392,7 +394,7 @@ Seventeen skills; none names a kind of object (what to look for is plain words f
 A sighting carries its id, label, confidence, position, size in metres, the height of its top, its photo, `recess_m` (how much further away its middle is than its edge, which tells an open window from a painted one for any hole) and `cut_off` (its box touches the picture's edge). A skill that cannot finish raises `Blocked`, `LimitReached`, `TooDark` or `Lost`; an error the program does not catch returns control to the model with the reason.
 
 ### 5.4 Plans, sandbox and limits
-A plan is a short Python program (about 40 lines) with a two or three sentence description the user sees. It runs in [Monty](https://pydantic.dev/docs/monty/), a Python interpreter for model-written code. Before takeoff: the model restates the request and what counts as an answer (and asks if that is unclear); the program is type-checked against the skill list (errors go back to the model, three tries); it is rehearsed against a stand-in drone that finds nothing, one thing, then three, without and with an answer from the user, and is refused when it fails, leaves the limits, ends without `done` or `checkpoint`, takes more than 60 photos or keeps looking at the same spot; only then does the drone take off. The user does not approve each plan; `stop` always works.
+A plan is a short Python program (about 40 lines) with a two or three sentence description the user sees. It runs in [Monty](https://pydantic.dev/docs/monty/), a Python interpreter for model-written code. Before takeoff: the model restates the request and what counts as an answer (and asks if that is unclear); the program is type-checked against the skill list (errors go back to the model, three tries); it is rehearsed against a stand-in drone that starts where the real one is, and finds nothing, one thing, then three, without and with an answer from the user, and is refused when it fails, leaves the limits, flies before `take_off` or twice, ends without `done` or `checkpoint`, takes more than 60 photos, keeps looking at the same spot, or is left in the air when nothing is found but lands when something is; only then does it run. The program does the whole flight: no code takes off for it or lands after it. Names it sets only inside an `if` start as empty lists, because the 4B could not be made to do so. The safety limits still act by themselves, and the drone stays where the program left it after `done`. The user does not approve each plan; `stop` always works.
 
 Monty runs only the logic (loops, `if`, `try`, lists). At each skill call it pauses and the skill runtime does the work. It has no files, network or host imports, runs in a separate process, and can save and resume a paused program (about 50 kB). The skill list the model reads, the types the program is checked against and the functions it calls are all made from `contracts.agent.Skills`. Time spent in skills does not count against its compute limit.
 

@@ -717,7 +717,14 @@
     "evidence": {
      "default": [],
      "items": {
-      "$ref": "#/$defs/Sighting"
+      "anyOf": [
+       {
+        "$ref": "#/$defs/Sighting"
+       },
+       {
+        "$ref": "#/$defs/Photo"
+       }
+      ]
      },
      "title": "Evidence",
      "type": "array"
@@ -2162,6 +2169,10 @@
      "title": "Battery Percent",
      "type": "number"
     },
+    "flying": {
+     "title": "Flying",
+     "type": "boolean"
+    },
     "limits": {
      "$ref": "#/$defs/Limits"
     },
@@ -2176,6 +2187,7 @@
    "required": [
     "battery_percent",
     "minutes_left",
+    "flying",
     "position",
     "limits"
    ],
@@ -2283,6 +2295,20 @@
     "age_ms"
    ],
    "title": "SupervisorState",
+   "type": "object"
+  },
+  "TakeOff": {
+   "additionalProperties": false,
+   "properties": {
+    "up": {
+     "title": "Up",
+     "type": "number"
+    }
+   },
+   "required": [
+    "up"
+   ],
+   "title": "TakeOff",
    "type": "object"
   },
   "TakeoffRequest": {

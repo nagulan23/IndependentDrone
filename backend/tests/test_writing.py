@@ -7,12 +7,14 @@ from agent.runtime import Runtime
 from agent.sandbox import Sandbox
 from agent.views import aim_from, outline, rectangle, sweep
 from agent.writing import BLOCK, EXAMPLES, first_summary, in_metres, read_answer, write_program
-from contracts.agent import Decision, Heading, LimitReached, Limits, Point, Reply, Sighting, Skills, State, Tilt
+from contracts.agent import Blocked, Decision, Heading, LimitReached, Limits, Point, Reply, Sighting, Skills, State, Tilt
 from contracts.fakes import FakeDroneService, FakeModel, FENCE
 import numpy as np
 import pytest
 
 LIMITS = Limits(geofence=FENCE)
+AIR = State(battery_percent=90, minutes_left=13, flying=True, position=Point(north=0, east=0, up=5), limits=LIMITS)
+GROUND = AIR.model_copy(update={'flying': False, 'position': Point(north=0, east=0, up=0)})
 THING = Sighting(id=1, label='box', confidence=.9, north=10, east=0, up=1, size_m=1, top_m=2, photo='1')
 
 
@@ -127,10 +129,10 @@ done(f"{len(views)} {reply.choice}", [], [])
 
 async def test_the_worked_examples_are_fit_to_fly(sandbox):
     programs = BLOCK.findall(EXAMPLES)
-    assert len(programs) == 4
-    for program in programs:
+    assert len(programs) == 5
+    for program, start in zip(programs, (GROUND, GROUND, GROUND, AIR, GROUND)):
         assert await sandbox.check(program) == []
-        assert problems(await rehearse(sandbox, program, LIMITS)) == []
+        assert problems(await rehearse(sandbox, program, LIMITS, start)) == []
 
 
 @pytest.mark.parametrize('program, problem', [
@@ -145,7 +147,7 @@ async def test_the_worked_examples_are_fit_to_fly(sandbox):
     ('for i in range(70):\n    aim((i, 0))\n    find("a")\ndone("x", [], [])', '70 photos'),
 ])
 async def test_a_rehearsal_finds_what_goes_wrong(sandbox, program, problem):
-    assert problem in ' '.join(problems(await rehearse(sandbox, program, LIMITS)))
+    assert problem in ' '.join(problems(await rehearse(sandbox, program, LIMITS, AIR)))
 
 
 def test_the_program_is_read_from_the_answer():
@@ -165,14 +167,14 @@ def test_the_model_never_sees_latitude_and_longitude():
 
 
 async def test_a_wrong_program_goes_back_with_the_reason(sandbox):
-    summary = first_summary('Find it', State(battery_percent=90, minutes_left=13, position=Point(north=0, east=0, up=5), limits=LIMITS))
+    summary = first_summary('Find it', GROUND)
     bad, good = Decision(description='', program='fnd("it")\n'), Decision(description='', program='done("ok", [], [])\n')
     model = FakeModel(decisions=(bad, good))
-    written = await write_program(model, sandbox, summary, LIMITS)
+    written = await write_program(model, sandbox, summary, GROUND)
     assert written.decision == good and len(written.tries) == 2 and len(written.rehearsals) == 4
     again = model.asked[1][1]
     assert again.startswith(summary) and 'Name `fnd` used when not defined' in again and 'fnd("it")\n```' in again
-    written = await write_program(FakeModel(decisions=(bad, bad, bad, good)), sandbox, summary, LIMITS)
+    written = await write_program(FakeModel(decisions=(bad, bad, bad, good)), sandbox, summary, GROUND)
     assert written.decision is None and len(written.tries) == 3
 
 
@@ -181,3 +183,69 @@ async def test_the_model_is_asked_for_a_program(fake_ollama):
     assert (await LocalModel('m').decide('Request: look')).program == 'look()\n'
     assert seen[0]['options']['num_ctx'] == 4096 and 'format' not in seen[0]
     assert seen[0]['messages'][0]['role'] == 'system' and seen[0]['messages'][1]['content'] == 'Request: look'
+
+
+async def test_the_program_takes_off_and_lands_itself(sandbox):
+    drone = Drone()
+    drone.flying, drone.position = False, Point(north=0, east=0, up=0)
+    result = await sandbox.run('take_off(4)\nhigh = state().position.up\nland()\ndone(f"{high} {state().flying}", [], [])', Runtime(drone, FakeModel()))
+    assert result.event.note == '4.0 False' and drone.position.up == 0
+    for program, start, problem in (('go_to(Point(1, 1, 5))', GROUND, 'take_off(height) comes first'),
+                                    ('take_off(5)', AIR, 'already in the air')):
+        assert problem in ' '.join(problems(await rehearse(sandbox, program + '\ndone("x", [], [])', LIMITS, start)))
+
+
+def test_the_model_is_told_where_the_drone_is():
+    assert 'on the ground at its start.' in first_summary('x', GROUND)
+    away = AIR.model_copy(update={'position': Point(north=-3, east=4, up=5)})
+    assert 'is already flying, 5 m up, 3 m south and 4 m east of its start.' in first_summary('x', away)
+
+
+async def test_a_program_that_lands_only_sometimes_goes_back(sandbox):
+    program = 'if find("a"):\n    land()\ndone("x", [], [])'
+    assert problems(await rehearse(sandbox, program, LIMITS, AIR)) == [
+        'when there is nothing to find: it comes to done() without land() and is left in the air, but when there is one thing to find it lands; put land() on the line right before done(), not inside an if or else']
+
+
+async def test_judge_takes_no_open_question(sandbox):
+    program = 'things = find("a")\nif things:\n    judge("How tall is it?", things[0])\ndone("x", [], [])'
+    assert 'no yes-or-no question' in problems(await rehearse(sandbox, program, LIMITS, AIR))[0]
+
+
+def test_an_area_with_its_directions_the_other_way_round():
+    assert corners(rectangle('5 to 15 m west', '10 to 20 m north')) == (10, 20, -15, -5)
+
+
+async def test_the_drone_does_not_land_on_something_tall():
+    runtime = Runtime(Drone(), FakeModel())
+    runtime.sightings.known = lambda what=None: [THING.model_copy(update={'north': 0})]
+    with pytest.raises(Blocked, match='land beside it'):
+        await runtime.land()
+    runtime.sightings.known = lambda what=None: [THING, THING.model_copy(update={'north': 0, 'top_m': .1})]
+    await runtime.land()
+
+
+async def test_a_landing_after_done_goes_back(sandbox):
+    bad = Decision(description='', program='done("x", [], [])\nland()\n')
+    written = await write_program(FakeModel(decisions=(bad,) * 3), sandbox, 'x', AIR)
+    assert 'never reached' in written.tries[0][1][0]
+
+
+async def test_a_name_without_a_value_is_explained(sandbox):
+    program = 'take_off(5)\ncars = find("car")\nif cars:\n    best = cars\nland()\ndone("x", best, [])\n'
+    wrong = problems(await rehearse(sandbox, program, AIR.limits, GROUND))
+    assert len(wrong) == 1 and 'best never got a value on this path; put `best = []` at the top' in wrong[0]
+
+
+async def test_an_unset_name_starts_empty_and_nothing_that_flies_is_added(sandbox):
+    program = 'take_off(5)\ncars = find("car")\nif cars:\n    best = cars\nland()\ndone("x", best, [])\n'
+    written = await write_program(FakeModel(decisions=(Decision(description='', program=program),)), sandbox, 'x', GROUND)
+    assert written.decision.program == 'best = []\n' + program and len(written.tries) == 1
+
+
+async def test_staying_up_when_nothing_is_found_is_taken_only_on_the_last_try_and_said(sandbox):
+    program = 'take_off(5)\ncars = find("car")\nif cars:\n    land()\ndone("x", cars, [])\n'
+    written = await write_program(FakeModel(decisions=(Decision(description='Looks.', program=program),) * 3), sandbox, 'x', GROUND)
+    assert len(written.tries) == 3 and all('left in the air' in wrong[0] for _, wrong in written.tries)
+    assert written.decision.description == 'Looks. If it finds nothing, it stays in the air.'
+    assert written.decision.program == program

@@ -127,7 +127,8 @@ class Sandbox:
                     given = arguments(skill, given)
                     calls[-1] = Call(skill=skill, args=AS_JSON.dump_python(given, mode='json'))
                     if skill == 'done':
-                        findings = Findings(**given)
+                        shown = given['evidence'] if isinstance(given['evidence'], list) else [given['evidence']]
+                        findings = Findings(**{**given, 'evidence': [e for e in shown if e]})
                         return ended('done', findings.answer, findings=findings)
                     if skill == 'checkpoint':
                         return ended('checkpoint', given['why'])
@@ -163,8 +164,15 @@ class Sandbox:
 
 def advised(problem):
     """A type error, with what to do about the one that a small model makes most and does not understand."""
+    if 'required parameters `id`, `taken_at`' in problem:
+        return 'a Photo is only made by look(); fly to where the thing can be seen, aim() at it and call find() without a photo'
+    if 'function `done`' in problem and 'list[' in problem.partition('found')[2]:
+        return 'the second argument may be one sighting or a list of them; give the name as it is, without [ ] around it'
     if re.search(r'type `list\[Sighting\].* has no attribute|(expected|Expected) `(Photo \| )?Sighting`, found `list|found `list\[(list\[Sighting\]|.*\| list)', problem):
         return 'this is a list of sightings, not one; first take one from it: one = max(things, key=lambda t: t.confidence)'
+    if re.search(r'overload of function `max`|found `.*(list\[|Area).*\|', problem):
+        return (f'{problem}: this name can hold a list, an area or one sighting; use a new name for each, and take one sighting '
+                'from a list with max(things, key=lambda t: t.confidence)')
     return problem
 
 

@@ -15,7 +15,7 @@ from agent.runtime import Runtime
 from agent.sandbox import Sandbox
 from agent.writing import first_summary, write_program
 
-from .harness import api, need, NO_MODEL, on_vm, run_check, wait_for
+from .harness import api, need, NO_MODEL, on_vm, run_check
 from .programs import HOME
 
 REQUEST = 'Search the area from 11 to 19 m north and from 1 to 10 m east for a red toy car and tell me where it is.'
@@ -27,7 +27,7 @@ async def mission(request):
     state = await drone.state()
     began = time.monotonic()
     async with drone.in_touch(), Sandbox() as sandbox:
-        written = await write_program(model, sandbox, first_summary(request, state, HOME), state.limits, state.position)
+        written = await write_program(model, sandbox, first_summary(request, state, HOME), state)
         need(written.decision, f'no program was fit to fly: {[wrong for _, wrong in written.tries]}')
         print(f'    {written.decision.description}\n    written in {time.monotonic() - began:.0f} s, {len(written.tries)} tries:')
         print('        ' + written.decision.program.replace('\n', '\n        ').rstrip())
@@ -41,20 +41,19 @@ async def mission(request):
 
 def fly(request):
     truth = json.loads(on_vm('./phase14_objects.sh truth'))
-    api('POST', '/api/drone/takeoff', {'altitude': 5})
-    time.sleep(1)
-    wait_for('5 m', lambda t: t['relativeAltitudeMeters'] > 4.5 and t['flightMode'] == 'HOLD', 60)
     try:
         result = asyncio.run(mission(request))
     finally:
-        api('POST', '/api/drone/rtl')
+        if asyncio.run(DroneClient().state()).flying:
+            print('    it ended in the air, so the check brings it home')
+            api('POST', '/api/drone/rtl')
     need(result.event.kind == 'done', 'the program did not come to an answer')
-    for s in result.findings.evidence:
+    for s in (e for e in result.findings.evidence if hasattr(e, 'label')):
         off, label = min((math.hypot(s.north - o['north'], s.east - o['east']), o['label']) for o in truth['objects'])
         print(f'    "{s.label}" at {s.north:.2f} N {s.east:.2f} E is {off:.2f} m from the {label}')
     if request == REQUEST:
         car = next(o for o in truth['objects'] if o['label'] == 'red toy car')
-        need(any(math.hypot(s.north - car['north'], s.east - car['east']) < .5 for s in result.findings.evidence),
+        need(any(math.hypot(s.north - car['north'], s.east - car['east']) < .5 for s in result.findings.evidence if hasattr(s, 'label')),
              'the red toy car was not found within 0.5 m')
 
 

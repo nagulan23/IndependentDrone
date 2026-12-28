@@ -319,3 +319,86 @@ def test_no_new_target_on_the_way_home():
     d.s._set_returning('low battery')
     with pytest.raises(Refused):
         d.s.fly((5, 0, 5))
+
+
+# --- Taking off and landing for the drone service ---------------------------------------------------
+
+class Ground(Drone):
+    """Starts on the ground, and does what PX4's own takeoff and landing do."""
+
+    def __init__(self, obeys=True):
+        self.obeys, self.wants = obeys, None
+        super().__init__(at=(0.0, 0.0, 0.0), flying=False)
+        step = self.s.step
+
+        def watched(seen):
+            command = step(seen)
+            if self.obeys and command.mode == 'take_off':
+                self.nav, self.flying, self.wants = sup.TAKEOFF, True, command.up
+                self.plan = lambda: (0.0, 0.0, 1.5 if self.at[2] < self.wants - 0.3 else 0.0)
+            if self.obeys and command.mode == 'land':
+                self.nav, self.plan = sup.LAND, lambda: (0.0, 0.0, -1.0)
+            return command if command.mode not in ('take_off', 'land') else sup.Command()
+        self.s.step = watched
+
+    def tick(self):
+        super().tick()
+        if self.nav == sup.TAKEOFF and self.at[2] >= self.wants - 0.3:
+            self.nav = sup.LOITER
+        if self.nav == sup.LAND and self.at[2] <= 0:
+            self.flying = False
+
+
+@pytest.mark.parametrize('asked, reached', [(7, 7), (0.5, 1.8), (200, 29)])
+def test_the_drone_takes_off_to_a_height_inside_the_limits_and_lands(asked, reached):
+    d = Ground()
+    target = d.s.take_off(asked)
+    assert d.run(60, lambda: target.state != 'flying') and target.state == 'arrived'
+    assert d.at[2] == pytest.approx(reached, abs=0.4) and not d.s.blocked
+    with pytest.raises(Refused):
+        d.s.take_off(5)
+    target = d.s.land()
+    assert d.run(60, lambda: target.state != 'flying')
+    assert target.state == 'arrived' and not d.flying
+    with pytest.raises(Refused):
+        d.s.land()
+
+
+def test_a_takeoff_or_landing_that_px4_ignores_fails():
+    d = Ground(obeys=False)
+    target = d.s.take_off(5)
+    d.run(sup.TAKE_OFF_S + 1)
+    assert (target.state, target.error) == ('failed', 'Lost') and d.at[2] == 0
+    d.flying, d.at, d.nav = True, (0.0, 0.0, 5.0), sup.LOITER
+    d.tick()
+    target = d.s.land()
+    d.run(sup.LAND_S + 1)
+    assert (target.state, target.reason) == ('failed', 'PX4 did not accept the landing')
+
+
+def test_an_empty_battery_does_not_take_off():
+    d = Ground()
+    d.battery = 26
+    d.tick()
+    with pytest.raises(Refused, match='battery'):
+        d.s.take_off(5)
+
+
+def test_a_silent_mac_after_takeoff_brings_the_drone_home():
+    d = Ground()
+    target = d.s.take_off(5)
+    d.run(60, lambda: target.state != 'flying')
+    d.talking = False
+    d.run(LIMITS.link_silence_s + 1)
+    assert d.s.returning == 'no contact with the Mac'
+
+
+def test_the_operator_can_take_over_a_landing():
+    d = Ground()
+    target = d.s.take_off(8)
+    d.run(60, lambda: target.state != 'flying')
+    target = d.s.land()
+    d.run(1)
+    d.flies(0, 0, 0)
+    d.run(1)
+    assert target.error == 'Lost' and d.nav == sup.LOITER

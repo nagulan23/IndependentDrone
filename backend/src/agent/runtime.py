@@ -6,7 +6,7 @@ the supervisor watches. Climbing only through seen space and checks on the way c
 from collections.abc import Awaitable, Callable
 
 from contracts.agent import (
-    Aim, AimAt, Area, Fly, Heading, LimitReached, Move, Photo, Point, Reply, Sighting, State, Tilt, View,
+    Aim, AimAt, Area, Blocked, Fly, Heading, LimitReached, Move, Photo, Point, Reply, Sighting, State, TakeOff, Tilt, View,
 )
 import numpy as np
 
@@ -15,6 +15,7 @@ from .eyes import Eyes
 from .sight import to_world
 
 LONGEST_WAIT_S = 120
+LANDING_STEP_M, CLEAR_M = .5, .5  # nothing known that is higher than the first may be below a landing, within the second
 SAME_PLACE_M = 1.0  # closer than this over the ground needs no climb first
 
 
@@ -29,6 +30,19 @@ class Runtime(Eyes):
                  ask: Callable[..., Awaitable[Reply]] = nobody):
         super().__init__(drone, model)
         self.tell, self.ask = tell, ask
+
+    async def take_off(self, height: float) -> None:
+        await self.drone.take_off(TakeOff(up=height))
+
+    async def land(self) -> None:
+        state = await self.drone.state()
+        if not state.flying:
+            return
+        here = state.position
+        for thing in self.sightings.known():
+            if thing.top_m > LANDING_STEP_M and np.hypot(thing.north - here.north, thing.east - here.east) < thing.size_m / 2 + CLEAR_M:
+                raise Blocked(f'"{thing.label}" is below, {thing.top_m:.1f} m high; land beside it')
+        await self.drone.land()
 
     async def go_to(self, point: Point, face: Point | None = None) -> None:
         here = (await self.drone.state()).position

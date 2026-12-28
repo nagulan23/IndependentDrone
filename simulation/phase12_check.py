@@ -316,6 +316,23 @@ def silent_mac(w, mac, ground):
     w.home()
 
 
+def takes_off_and_lands(w, mac, ground):
+    """As a program does it: no other command arms, takes off or lands."""
+    w.floor = False
+    for asked, lowest, highest in ((200, 27.5, LIMITS['height_max_m']), (4, 3.4, 4.6)):
+        status, answer = mac.ask('/take_off', up=asked)
+        up = w.here()[2]
+        need(status == 200 and lowest <= up <= highest, f'asked for {asked} m: {status} {answer}, {up:.2f} m up')
+        print(f'    asked for {asked} m, {up:.2f} m up')
+        need(mac.ask('/take_off', up=5)[0] == 409, 'it took off in the air')
+        if asked == 200:
+            status, answer = mac.ask('/land')
+            need(status == 200 and w.here()[2] < 0.3, f'landing: {status} {answer}, {w.here()[2]:.2f} m up')
+            need(mac.ask('/land')[0] == 409, 'it landed on the ground')
+    mac.talking = False  # it only hovers, and still comes home
+    w.home()
+
+
 def silent_backend(w, mac, ground):
     """The dashboard's own link: no heartbeats to PX4."""
     w.climb(10)
@@ -356,7 +373,7 @@ def dead_supervisor(w, mac, ground):
 
 
 FLYING = [too_high, too_low, too_far, out_of_the_fence, into_a_wall, service, silent_mac]  # one flight
-OTHERS = [silent_backend, low_battery, dead_supervisor]  # each its own; the last one ends the supervisor
+OTHERS = [takes_off_and_lands, silent_backend, low_battery, dead_supervisor]  # each its own; the last one ends the supervisor
 
 
 def main():

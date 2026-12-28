@@ -8,7 +8,7 @@ from conftest import http_server
 from contracts.agent import AimAt, Blocked, Fly, Lost, Point
 import pytest
 
-STATE = {'battery_percent': 80, 'minutes_left': 9, 'position': {'north': 0, 'east': 0, 'up': 5},
+STATE = {'battery_percent': 80, 'minutes_left': 9, 'flying': True, 'position': {'north': 0, 'east': 0, 'up': 5},
          'limits': {'geofence': [[0, 0], [0, 1], [1, 0]]}}
 LOOK = {'photo_id': '3', 'taken_at': 1, 'position': {'north': 0, 'east': 0, 'up': 5}, 'heading': 0, 'tilt': -5,
         'width': 1280, 'height': 720, 'focal_px': 1108.5}

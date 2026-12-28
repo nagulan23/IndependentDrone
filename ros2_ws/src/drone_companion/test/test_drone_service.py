@@ -67,3 +67,13 @@ def test_a_wrong_request_flies_nothing(path, body):
     with pytest.raises(Failed) as failed:
         s.handle('POST', path, body)
     assert failed.value.status == 400 and '/fly' not in [p for p, _ in s.asked]
+
+
+def test_takeoff_and_landing_go_to_the_supervisor():
+    s = Service()
+    s.ask = lambda method, path, body=None, ask=s.ask: {'id': 7} if path in ('/take_off', '/land') and not s.asked.append((path, body)) else ask(method, path, body)
+    s.handle('POST', '/take_off', {'up': 6})
+    s.handle('POST', '/land', {})
+    assert ('/take_off', {'up': 6.0}) in s.asked and ('/land', {}) in s.asked
+    with pytest.raises(Failed):
+        s.handle('POST', '/take_off', {})
