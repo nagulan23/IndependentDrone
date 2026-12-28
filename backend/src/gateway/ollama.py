@@ -46,3 +46,15 @@ async def chat(model, prompt, *, system=None, images=None, format=None, logprobs
         raise RuntimeError(f'Ollama: {detail}')
     data = res.json()
     return data['message']['content'], data.get('logprobs')
+
+
+async def held_gb(model):
+    """The memory a loaded model holds now, with what it keeps of earlier prompts; 0 when it is not loaded."""
+    async with httpx.AsyncClient(trust_env=False, timeout=10) as http:
+        loaded = (await http.get(f'{ollama_host()}/api/ps')).json().get('models') or []
+    return max((m.get('size') or 0 for m in loaded if m.get('name') == model or m.get('model') == model), default=0) / 1e9
+
+
+async def unload(model):
+    async with httpx.AsyncClient(trust_env=False, timeout=30) as http:
+        await http.post(f'{ollama_host()}/api/generate', json={'model': model, 'keep_alive': 0})

@@ -332,6 +332,27 @@
    "title": "Budgets",
    "type": "object"
   },
+  "Call": {
+   "additionalProperties": false,
+   "description": "One skill call of a program.",
+   "properties": {
+    "args": {
+     "additionalProperties": true,
+     "default": {},
+     "title": "Args",
+     "type": "object"
+    },
+    "skill": {
+     "title": "Skill",
+     "type": "string"
+    }
+   },
+   "required": [
+    "skill"
+   ],
+   "title": "Call",
+   "type": "object"
+  },
   "Candidate": {
    "description": "Something a sweep found. `vision` is there once the vision model has looked at it.",
    "properties": {
@@ -683,6 +704,44 @@
     "note"
    ],
    "title": "Event",
+   "type": "object"
+  },
+  "Findings": {
+   "additionalProperties": false,
+   "description": "What a program gave to `done`.",
+   "properties": {
+    "answer": {
+     "title": "Answer",
+     "type": "string"
+    },
+    "evidence": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/Sighting"
+     },
+     "title": "Evidence",
+     "type": "array"
+    },
+    "not_checked": {
+     "default": [],
+     "items": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/View"
+       },
+       {
+        "type": "string"
+       }
+      ]
+     },
+     "title": "Not Checked",
+     "type": "array"
+    }
+   },
+   "required": [
+    "answer"
+   ],
+   "title": "Findings",
    "type": "object"
   },
   "Fly": {
@@ -1506,6 +1565,51 @@
     "up"
    ],
    "title": "Point",
+   "type": "object"
+  },
+  "ProgramResult": {
+   "additionalProperties": false,
+   "description": "How a program ended or paused. With `saved` it is paused and can go on from there, also in another process.",
+   "properties": {
+    "calls": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/Call"
+     },
+     "title": "Calls",
+     "type": "array"
+    },
+    "event": {
+     "$ref": "#/$defs/Event"
+    },
+    "findings": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Findings"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "saved": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Saved"
+    }
+   },
+   "required": [
+    "event"
+   ],
+   "title": "ProgramResult",
    "type": "object"
   },
   "ProgramRun": {

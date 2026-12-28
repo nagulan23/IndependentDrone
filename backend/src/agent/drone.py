@@ -1,5 +1,6 @@
 """The drone service on the VM, over HTTP (CONTRACT.md, "Drone service")."""
 import asyncio
+from contextlib import asynccontextmanager
 import os
 
 from contracts.agent import AimAt, Blocked, Fly, LimitReached, Look, Lost, Move, ServiceError, State
@@ -28,20 +29,26 @@ class DroneClient:
             raise ValueError(answer.json().get('error', answer.reason_phrase))
         return answer
 
-    async def _command(self, path, message):
-        """A command that takes a while; the drone goes on only while it hears from us."""
+    @asynccontextmanager
+    async def in_touch(self):
+        """The drone waits and flies on only while it hears from us: after 5 s of silence it goes home. So a mission runs
+        inside this, or the drone leaves while the model is thinking."""
         async def keep_talking():
             while True:
                 await asyncio.sleep(SIGN_OF_LIFE_S)
                 try:
                     await self._ask('GET', '/state')
-                except Lost:
-                    pass  # the command itself will say so
+                except (Lost, ValueError):
+                    pass  # the next command will say so
         talking = asyncio.create_task(keep_talking())
         try:
-            return await self._ask('POST', path, message.model_dump() if message else {})
+            yield self
         finally:
             talking.cancel()
+
+    async def _command(self, path, message):
+        async with self.in_touch():
+            return await self._ask('POST', path, message.model_dump() if message else {})
 
     async def fly(self, command: Fly) -> None:
         await self._command('/fly', command)

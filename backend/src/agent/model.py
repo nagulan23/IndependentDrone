@@ -1,16 +1,23 @@
-"""The one local model (CONTRACT.md, "Model interface"). `see` is built; `decide` and `write` come with phases 15 and 16."""
+"""The one local model (CONTRACT.md, "Model interface"). `see` and `decide` are built; `write` comes with phase 16."""
 import base64
 import json
 import math
 import os
 import time
 
-from contracts.agent import Seen
-from gateway.ollama import chat
+from contracts.agent import Decision, Seen
+from gateway.ollama import chat, held_gb, unload
+import httpx
+
+from .writing import read_answer, RULES
 
 # Enough for a photo (about 900 tokens), the question and the answer. The 4B takes 4.3 GB with it and 7.2 GB with 8192,
 # which made the Mac swap until the VM froze.
 CONTEXT = 4096
+PROGRAM_TOKENS = 900
+# Ollama's MLX runner keeps the state of earlier prompts: 25 programs took it from 4 to 12 GB, on a Mac of 16 GB that also
+# runs the VM. Above this it is unloaded after an answer, and the next call loads it again (about 4 s).
+MOST_GB = 6.5
 
 
 def agent_model():
@@ -35,12 +42,28 @@ class LocalModel:
         self.name = name or agent_model()
         self.seconds = []  # how long each call took
 
+    async def _stay_small(self):
+        try:
+            if await held_gb(self.name) > MOST_GB:
+                await unload(self.name)
+        except (httpx.HTTPError, ValueError):
+            pass  # the answer is there; the next call says if Ollama is gone
+
+    async def decide(self, summary: str) -> Decision:
+        """A program for a request, with the words that go with it. Raises ValueError when the answer has no program."""
+        began = time.monotonic()
+        text, _ = await chat(self.name, summary, system=RULES, max_tokens=PROGRAM_TOKENS, think=False, context=CONTEXT)
+        self.seconds.append(time.monotonic() - began)
+        await self._stay_small()
+        return read_answer(text)
+
     async def see(self, image: bytes, question: str, schema: dict) -> Seen:
         """One picture and one question; the answer is JSON that matches the schema."""
         began = time.monotonic()
         text, logprobs = await chat(self.name, question, images=[base64.b64encode(image).decode()], format=schema,
                                     max_tokens=700, think=False, context=CONTEXT, logprobs=True)
         self.seconds.append(time.monotonic() - began)
+        await self._stay_small()
         try:
             return Seen(answer=json.loads(text), likelihoods=likelihoods(logprobs))
         except ValueError:

@@ -185,7 +185,11 @@ class FakeSkills:
         self._called('area')
         return Area(outline=[around(sighting, 5, bearing, 0) for bearing in (45, 135, 225, 315)])
 
-    def sweep(self, area: Area, object_size: float) -> list[View]:
+    def rectangle(self, north_south: str, east_west: str) -> Area:
+        self._called('rectangle')
+        return Area(outline=[Point(north=n, east=e, up=0) for n, e in ((0, 0), (0, 10), (10, 10), (10, 0))])
+
+    def sweep(self, area: Area, object_size: float, height: Optional[float] = None) -> list[View]:
         self._called('sweep')
         return [View(point=Point(north=p.north, east=p.east, up=5), aim=p) for p in area.outline]
 

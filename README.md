@@ -34,6 +34,7 @@ Machines: the Mac runs the backend and frontend; `drone-vm` (Ubuntu 22.04, `ssh 
    - One typed command finds the white van and ranks it ahead of a red car (Phase 5): `scripts/phase5_search_check.sh`
    - The dashboard in a real browser, from a typed command to the landing (Phase 6): `scripts/phase6_check.sh`
    - Things named in words are found, placed and judged from photos with depth, traps included (Phase 14): `scripts/phase14_check.sh`, after `ollama pull qwen3.5:4b`
+   - The model's programs are stopped at their limits and do what 20 sentences ask, on a stand-in drone (Phase 15, nothing flies): `scripts/phase15_check.sh`
 4. To use the dashboard, start the simulation with `CAMERA=1`, link it with `simulation/phase3_link.sh`, then run `uv run gateway` in `backend/` and `npm run dev` in `frontend/` and open http://localhost:3000. First time: Step 9 in `docs/ARCHITECTURE_AND_SETUP.md`.
 5. Stop the simulation: `simulation/phase1_down.sh`.
 

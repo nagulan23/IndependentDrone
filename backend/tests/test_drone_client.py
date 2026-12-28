@@ -49,3 +49,14 @@ async def test_a_photo_with_its_files():
         drone = DroneClient(url)
         look = await drone.look()
         assert (look.photo_id, await drone.photo('3'), await drone.depth('3')) == ('3', b'picture', b'depth')
+
+
+async def test_the_drone_hears_from_us_while_the_model_thinks(monkeypatch):
+    monkeypatch.setattr(agent.drone, 'SIGN_OF_LIFE_S', .05)
+    asked = []
+    with http_server(lambda method, path, body: (asked.append(path), (200, STATE))[1]) as url:
+        async with DroneClient(url).in_touch():
+            await asyncio.sleep(.2)
+        heard = len(asked)
+        await asyncio.sleep(.1)
+    assert heard >= 2 and len(asked) <= heard + 1
