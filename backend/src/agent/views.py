@@ -23,7 +23,7 @@ def aim_from(here: Point, target: Point, heading: float) -> tuple[float, float]:
     level = math.hypot(north, east)
     if level < .5:
         return heading, -90.0 if target.up < here.up else 90.0
-    return math.degrees(math.atan2(east, north)) % 360, math.degrees(math.atan2(target.up - here.up, level))
+    return math.degrees(math.atan2(east, north)) % 360 % 360, math.degrees(math.atan2(target.up - here.up, level))
 
 
 def ring(target: Sighting, distance: float, heights: list[float], count: int) -> list[View]:

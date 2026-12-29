@@ -170,6 +170,9 @@ def advised(problem):
     if re.search(r'is not defined on `\(?str\b.*in union `.*Sighting', problem):
         return ('what the user picked can be words instead of a sighting; take it only if it is one, as in the example: '
                 'if isinstance(picked, Sighting): one = picked')
+    if 'Cannot subscript object of type `Point`' in problem:
+        return ('a place has .north, .east and .up, not [0], [1] and [2]; the aim of a view is such a place: '
+                'for view in views: go_to(view.point, view.aim), then find()')
     if 'required parameters `id`, `taken_at`' in problem:
         return 'a Photo is only made by look(); fly to where the thing can be seen, aim() at it and call find() without a photo'
     if re.search(r'type `View` has no attribute|expected `Sighting`, found `View`', problem):

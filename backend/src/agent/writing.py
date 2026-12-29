@@ -279,6 +279,40 @@ if reply.choice != "Stay here":
     land()
 done(answer, umbrellas, ["anything hidden from the start"])
 ```'''),
+    (r'\b(openings?|holes?|gaps?|cracks?|way in(to)?|(all|every|other|each|far|back|any) sides?|all (a)?round|(sides?|walls?|back) of)\b', '''Request: Is there a hole in the wall of the stable?
+The drone is on the ground at its start.
+
+It finds the stable, flies round it and looks at every side, and goes over the hole. It stays there and asks whether to come back: the user said nothing about the end.
+```python
+take_off(5)
+answer, missed = "I could not find a stable from here.", ["anything hidden from the start"]
+holes = []
+stables = []
+for heading in range(0, 360, 45):
+    aim((heading, -10))
+    stables = find("stable")
+    if stables:
+        break
+if stables:
+    stable = max(stables, key=lambda s: s.size_m)
+    answer, missed = "I saw no hole in the stable from any side.", []
+    for view in ring(stable, stable.size_m / 2 + 5, [3], 8):
+        try:
+            go_to(view.point, view.aim)
+            find("hole in the wall")
+        except SkillError as error:
+            missed.append(view)
+    holes = known("hole in the wall")
+if holes:
+    hole = max(holes, key=lambda h: h.confidence)
+    answer = f"Yes, there is a hole {hole.size_m:.1f} m wide, {hole.north:.0f} m north and {hole.east:.0f} m east of the start."
+    go_to(Point(north=hole.north, east=hole.east, up=hole.top_m + 5))
+reply = ask_user(answer + " Shall I come back?", ["Come back", "Stay here"])
+if reply.choice != "Stay here":
+    go_to(Point(north=0, east=0, up=8))
+    land()
+done(answer, holes, missed)
+```'''),
 ]
 KNOWN_EXAMPLE = '''Request: Go to the other haystack and tell me how tall it is.
 The drone is already flying, 8 m up, 12 m north and 3 m east of its start.
@@ -301,7 +335,7 @@ if reply.choice != "Stay here":
 done(answer, stacks, [])
 ```'''
 FOLLOW, HOVER, PHOTO = 1, 2, 3  # places in EXAMPLES, as the numbers below
-NO_JOB, SEEK, MINE = 9, 10, 11
+NO_JOB, SEEK, MINE, ALL_ROUND = 9, 10, 11, 12
 COUNT, IN_PLACE = 5, 6
 USUAL = [SEEK, 7, 5]  # shown when too few words fit: look for, judge, count
 NO_QUESTION = [HOVER, 8, 4]  # with a request to hover: go, land. The others end with a question, and the model copies that
@@ -341,7 +375,7 @@ def examples_for(summary: str) -> str:
     the shape of what it is shown."""
     asked, flying = summary.partition('\n')[0].removeprefix('Request: '), FLYING in summary
     fitting = [i for i, (cue, _) in enumerate(EXAMPLES) if re.search(cue, asked, re.I)]
-    fitting.sort(key=lambda i: i != NO_JOB)
+    fitting.sort(key=lambda i: i not in (NO_JOB, ALL_ROUND))
     if HOVER in fitting and not {FOLLOW, PHOTO} & set(fitting):
         fitting = [i for i in fitting if i in NO_QUESTION] + NO_QUESTION
     elif HOME.search(asked) and set(fitting) - set(NO_QUESTION):  # what to do before coming home matters more than the landing

@@ -27,6 +27,8 @@ class Tools:
     drone: Any
     companion: Any
     on_progress: Callable[[dict], None]
+    service: Any = None    # the drone service, which flies round things; None leaves candidates as the sweep saw them
+    candidates: tuple = ()  # those of the last search
 
 
 def now_ms():
@@ -36,8 +38,9 @@ def now_ms():
 class MissionControl:
     """Calls `on_change` with a snapshot whenever something the dashboard shows has changed."""
 
-    def __init__(self, drone, companion, on_change=lambda snapshot: None):
+    def __init__(self, drone, companion, on_change=lambda snapshot: None, service=None):
         self.drone = drone
+        self.service = service
         self.companion = companion
         self.on_change = on_change
         self.current = None
@@ -97,7 +100,8 @@ class MissionControl:
         for step in mission.steps:
             step.state = 'running'
             self._changed()
-            tools = Tools(self.drone, self.companion, lambda progress, step=step: self._progress(mission, step, progress))
+            tools = Tools(self.drone, self.companion, lambda progress, step=step: self._progress(mission, step, progress),
+                          self.service, tuple(self.search.candidates) if self.search else ())
             step.result = await execute(step, tools)
             step.state = 'done'
             results.append(step.result)

@@ -1,0 +1,76 @@
+"""Views of a thing, in a made-up world of boxes: from the side asked for, whole, and not where it no longer is."""
+import math
+
+from agent.runtime import Runtime
+from agent.views import around
+from box_world import box, BoxModel, BoxWorld
+from contracts.agent import AimAt, Lost
+import pytest
+
+CAR = box(20, 0, 1.5, 2.5, 1.2)
+
+
+def flying(*boxes, wanted, at=(0, 0, 6), tilt=-15):
+    drone = BoxWorld(*boxes, at=at)
+    drone.heading, drone.tilt = 0.0, tilt
+    return drone, Runtime(drone, BoxModel(drone, *wanted))
+
+
+async def test_a_view_from_behind_leads_round_the_thing():
+    drone, runtime = flying(CAR, box(26, 0, .3, 9, 9), wanted=[CAR])
+    car, = await runtime.find('car')
+    await runtime.view_from(car, 4, 90, 1)
+    spot = around(car, 4.7, 90, 1)
+    assert math.dist((drone.position.north, drone.position.east), (spot.north, spot.east)) < 1.2 and drone.nearest > 2.3
+
+
+async def test_a_thing_that_moved_away_is_lost():
+    drone, runtime = flying(CAR, wanted=[CAR])
+    car, = await runtime.find('car')
+
+    def gone(place):
+        if place[0] > 5:
+            drone.boxes.clear()
+            runtime.model.wanted.clear()
+    drone.on_the_way = gone
+    with pytest.raises(Lost, match='car is no longer where it was seen'):
+        await runtime.view_from(car, 5, 180, 3)
+    assert not runtime.known('car')
+
+
+async def test_a_thing_that_moved_a_little_is_followed():
+    drone, runtime = flying(CAR, wanted=[CAR])
+    car, = await runtime.find('car')
+
+    def shifted(place):
+        if place[0] > 5:
+            drone.boxes[:] = runtime.model.wanted[:] = [box(20, 3, 1.5, 2.5, 1.2)]
+    drone.on_the_way = shifted
+    await runtime.view_from(car, 5, 180, 3)
+    assert drone.position.east == pytest.approx(3, abs=.8)
+
+
+async def test_what_is_cut_off_is_looked_at_from_farther_away_and_the_drone_comes_back():
+    near = box(5, 0, .5, 5, 4)
+    drone, runtime = flying(near, wanted=[near], at=(1.6, 0, 3), tilt=0)
+    thing, = await runtime.find('sign')
+    assert not thing.cut_off and thing.size_m == pytest.approx(5, abs=.5)
+    assert (drone.position.north, drone.position.east, drone.heading, drone.tilt) == pytest.approx((1.6, 0, 0, 0), abs=.3)
+
+
+async def test_the_views_round_a_wide_thing_keep_clear_of_its_sides():
+    wide = box(25, 0, 3, 12, 3)
+    drone, runtime = flying(wide, wanted=[wide], at=(8, 0, 4), tilt=0)
+    thing, = await runtime.find('shed')
+    views = await runtime.ring(thing, 3, [3.0], 4)
+    assert min(math.dist((v.point.north, v.point.east), (thing.north, thing.east)) for v in views) >= thing.size_m / 2 + 3.3
+    for view in views:
+        await runtime.go_to(view.point, view.aim)
+    assert drone.nearest > 2.3
+
+
+async def test_nothing_is_photographed_again_when_it_fits():
+    drone, runtime = flying(CAR, wanted=[CAR])
+    await runtime.drone.aim(AimAt(heading=0, tilt=-15))
+    await runtime.find('car')
+    assert drone.photos == 1

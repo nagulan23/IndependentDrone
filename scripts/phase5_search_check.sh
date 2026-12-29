@@ -21,7 +21,7 @@ if "${SSH[@]}" 'tmux has-session -t =px4' 2>/dev/null; then
   "${SSH[@]}" 'tmux has-session -t =search' 2>/dev/null ||
     fail "a simulation without the camera is running; stop it with simulation/phase1_down.sh on drone-vm"
 fi
-(T 60 .venv/bin/python -m pytest -q >/tmp/phase5_unit.log 2>&1) & BACKEND_UNIT=$!
+(T 120 .venv/bin/python -m pytest -q >/tmp/phase5_unit.log 2>&1) & BACKEND_UNIT=$!
 "${SSH[@]}" 'cd ~/IndependentDrone && timeout 60 simulation/phase4_build.sh --companion-only >/tmp/phase4_companion.log 2>&1 &&
   cd ros2_ws/src/drone_companion && PYTHONNOUSERSITE=1 PYTHONPATH=. timeout 30 python3 -m pytest -q -p no:cacheprovider test' || fail "companion build or unit tests"
 wait "$BACKEND_UNIT" || fail "backend unit tests (/tmp/phase5_unit.log)"

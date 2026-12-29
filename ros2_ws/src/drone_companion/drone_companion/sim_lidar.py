@@ -16,6 +16,24 @@ GROUND_M = 0.3      # nothing this close to the ground counts,
 GROUND_SLOPE = 0.05  # and more with distance: an attitude that is 3 degrees off lifts the ground
 
 
+def points_of(msg):
+    """The x, y and z of a PointCloud2, N x 3."""
+    offset = {f.name: f.offset for f in msg.fields}
+    kind = np.dtype({'names': ['x', 'y', 'z'], 'formats': ['<f4'] * 3,
+                     'offsets': [offset[n] for n in 'xyz'], 'itemsize': msg.point_step})
+    cloud = np.frombuffer(msg.data, kind)
+    return np.stack([cloud['x'], cloud['y'], cloud['z']], axis=1)
+
+
+def scan_rows(points, rows, columns):
+    """The points of an even grid of rays as contracts.agent.Scan has them: lowest ring first, left to right turned into
+    degrees right of the nose, and centimetres, 0 where nothing was hit."""
+    far = np.linalg.norm(np.asarray(points, float), axis=1).reshape(rows, columns)[:, ::-1]
+    seen = np.isfinite(far) & (far >= RANGE_MIN) & (far <= RANGE_MAX)
+    return {'rows': rows, 'columns': columns, 'lowest': -30.0, 'row_step': 60 / (rows - 1), 'first': -float(ANGLE_DEG),
+            'column_step': 2 * ANGLE_DEG / (columns - 1), 'ranges_cm': np.where(seen, np.round(np.where(seen, far, 0) * 100), 0).astype(int).ravel().tolist()}
+
+
 def level_scan(points, q, height):
     """Horizontal distances (inf when nothing is there), one per degree, counter-clockwise from the nose.
 

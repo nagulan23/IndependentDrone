@@ -92,12 +92,12 @@ STEPS = {
     'returnToLaunch': lambda t, a: t.drone.return_to_launch(),
     'searchArea': lambda t, a: search_area(
         t.drone, t.companion, ask_vision, target=a.get('target'), colour=a.get('colour'), area=a.get('area'),
-        altitude=a.get('altitude'), look=a.get('look'), pitch_deg=a.get('pitchDeg'), on_progress=t.on_progress),
+        altitude=a.get('altitude'), look=a.get('look'), pitch_deg=a.get('pitchDeg'), on_progress=t.on_progress, service=t.service),
     'hoverOverCar': lambda t, a: hover_over_car(
         t.drone, t.companion, or_else(a.get('altitude'), 5), a.get('followSeconds') or 0),
     'landOnPad': lambda t, a: land_on_pad(t),
     'measureTarget': lambda t, a: measure_target(t, a.get('target_object') or 'tree'),
-    'goToCandidate': lambda t, a: confirm_candidate(t.drone, t.companion, a['id'], a['altitude']),
+    'goToCandidate': lambda t, a: confirm_candidate(t.drone, t.companion, a['id'], a['altitude'], t.candidates),
 }
 
 
@@ -140,12 +140,12 @@ def given(**args):
 
 class Gateway:
 
-    def __init__(self, drone, companion, agent):
+    def __init__(self, drone, companion, agent, service=None):
         self.drone = drone
         self.companion = companion
         self.start = None  # latitude and longitude of the last place it stood with the motors off
         self.agent = agent(on_message=self.tell_agent_news, come_home=drone.return_to_launch, home=lambda: self.start)
-        self.missions = MissionControl(drone, companion, on_change=self.tell_everyone)
+        self.missions = MissionControl(drone, companion, on_change=self.tell_everyone, service=service)
         self.listeners = set()  # one queue of messages for each open WebSocket
 
     # Flying -----------------------------------------------------------------------------------
@@ -439,8 +439,9 @@ def real_agent(**more):
     return MissionManager(DroneClient(), LocalModel(), folder=folder, **more)
 
 
-def create_app(drone, companion, agent=real_agent):
-    """`agent(on_message, come_home, home)` makes the mission manager."""
+def create_app(drone, companion, agent=real_agent, service=None):
+    """`agent(on_message, come_home, home)` makes the mission manager. `service`, the drone service, looks at a search's
+    candidates again."""
     @asynccontextmanager
     async def lifespan(app):
         try:
@@ -452,7 +453,7 @@ def create_app(drone, companion, agent=real_agent):
         drone.close()
         await companion.close()
 
-    gateway = Gateway(drone, companion, agent)
+    gateway = Gateway(drone, companion, agent, service)
     return Starlette(
         routes=gateway.routes(), lifespan=lifespan,
         middleware=[Middleware(CORSMiddleware, allow_origins=['*'], allow_methods=['*'], allow_headers=['*'])],
@@ -467,7 +468,7 @@ def main():
     logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(name)s] %(message)s')
     logging.getLogger('httpx').setLevel(logging.WARNING)  # one line for every poll of the VM
     app = create_app(DroneController(os.environ.get('MAVSDK_SYSTEM_ADDRESS') or 'udp://:14550'),
-                     CompanionClient(os.environ.get('COMPANION_URL')))
+                     CompanionClient(os.environ.get('COMPANION_URL')), service=DroneClient())
     port = int(os.environ.get('PORT') or 4000)
     # An empty host listens on IPv4 and IPv6, so http://localhost works however it is looked up.
     uvicorn.run(app, host='', port=port, access_log=False, log_config=None, timeout_graceful_shutdown=1)

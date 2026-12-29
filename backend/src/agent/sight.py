@@ -104,8 +104,12 @@ def measure(look: Look, depth, box):
         north, east, up = to_world(look, (x1 + x2) / 2, (y1 + y2) / 2, far)
         top = to_world(look, (x1 + x2) / 2, y1, far)[2]
     else:
-        if inside is None:
-            return None
+        airy = inside is None  # a crown before the sky: one sees through it, to its far side
+        if airy:
+            known = core[~np.isnan(core)]
+            if surface is not None or known.size < max(20, .03 * core.size):
+                return None
+            inside = float(np.percentile(known, 20))
         ys, xs = np.mgrid[y1:y2, x1:x2]
         zs, reach = depth[y1:y2, x1:x2], .6
         if flat:
@@ -120,7 +124,7 @@ def measure(look: Look, depth, box):
         xs, ys, zs = xs[kept], ys[kept], zs[kept]
         across, below, away = (middle(v) for v in ((xs - look.width / 2) * zs, (ys - look.height / 2) * zs, zs))
         behind = 0.0
-        if not covers and not (flat and recess > -.05):  # only its front was measured: its middle is half its depth behind
+        if not covers and not airy and not (flat and recess > -.05):  # only its front was measured: its middle is half its depth behind
             behind = .5 * min(min(w, h) / look.focal_px * far, -recess if flat else math.inf)
         north, east, up = to_world(look, look.width / 2 + across / away, look.height / 2 + below / away, away + behind)
         norths, easts, ups = to_world(look, xs, ys, zs)
@@ -167,7 +171,7 @@ class Sightings:
         """`found` is [(box, measured, confidence)] of one photo; two boxes of a photo are never one thing."""
         out = {}
         for box, seen, confidence in found:
-            id = self._match(what, seen, out) or len(self.things) + 1
+            id = self._match(what, seen, out) or max(self.seen, default=0) + 1
             old = self.things.get(id)
             self.seen.setdefault(id, []).append({**seen, 'photo': look.photo_id, 'box': box})
             best = self.best(id)
@@ -178,6 +182,10 @@ class Sightings:
                 **{k: best[k] for k in ('size_m', 'top_m', 'recess_m', 'cut_off', 'photo')},
                 seen_from=[*(old.seen_from if old else []), view])
         return list(out.values())
+
+    def forget(self, id):
+        """It is not there any more. Its number is not given to another thing."""
+        self.things.pop(id, None)
 
     def best(self, id):
         """The measurement from the photo that shows it best."""

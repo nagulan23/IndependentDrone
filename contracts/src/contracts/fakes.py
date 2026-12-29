@@ -8,7 +8,7 @@ from typing import Any, Optional, Union
 
 from .agent import (
     AgentMission, AgentUpdate, AimAt, Area, Ask, Blocked, Budgets, Decision, Event, Fly, LimitReached, Limits, Look, Lost,
-    MissionRequest, MissionStarted, Move, Option, Photo, Point, Question, Reply, Seen, SeenFrom, Sighting, State,
+    MissionRequest, MissionStarted, Move, Option, Photo, Point, Question, Reply, Scan, Seen, SeenFrom, Sighting, State,
     SupervisorState, TakeOff, UserReply, Verdict, View,
 )
 
@@ -109,6 +109,12 @@ class FakeDroneService:
 
     async def depth(self, photo_id: str) -> bytes:
         return self.files[1]
+
+    async def scan(self) -> Scan:
+        """Open space all round."""
+        turn = math.radians(self.heading) / 2
+        return Scan(position=self.position, attitude=(math.cos(turn), 0, 0, math.sin(turn)), rows=7, columns=28, lowest=-30, row_step=10,
+                    first=-135, column_step=10, ranges_cm=[0] * 196)
 
     async def state(self) -> State:
         return State(battery_percent=self.battery_percent, minutes_left=self.battery_percent * 0.15, flying=self.flying,

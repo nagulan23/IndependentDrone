@@ -69,6 +69,17 @@ def test_a_thing_before_a_far_wall_is_placed_at_itself_though_its_box_shows_the_
     assert seen['recess_m'] < 0 and not seen['cut_off']
 
 
+def test_an_airy_crown_before_the_sky_has_a_place():
+    depth = np.full((H, W), np.nan, np.float32)
+    box = box_at(1, -1, 5, 4, 12)
+    fill(depth, box_at(1, 0, .3, 2, 12), 12)  # the trunk
+    for i, distance in enumerate(np.linspace(9.8, 14.2, 12)):  # leaves on the near and the far side
+        fill(depth, box_at(-.8 + .33 * i, -1.5, .1, 1.5, 12), distance)
+    crown = measure(look(), depth, box)
+    assert (crown['north'], crown['east']) == pytest.approx((12, 1), abs=.5) and crown['size_m'] == pytest.approx(5, abs=.3)
+    assert measure(look(), np.full((H, W), np.nan, np.float32), box) is None
+
+
 def test_the_border_of_the_picture_cuts_things_off_and_the_unknown_has_no_place():
     assert measure(look(), wall(), (0, 100, 200, 300))['cut_off'] and measure(look(), wall(), (900, 500, 1279, 700))['cut_off']
     assert measure(look(), np.full((H, W), np.nan, np.float32), (100, 100, 200, 200)) is None

@@ -137,8 +137,9 @@ class Judgement(VisionAnswer, _LeavesOutNone):
 
 
 class Candidate(_LeavesOutNone):
-    """Something a sweep found. `vision` is there once the vision model has looked at it."""
-    _optional: tuple = ('vision',)
+    """Something a sweep found. `vision` is there once the vision model has looked at it, `views` and `size_m` once the drone
+    has looked at it again from that many sides; its place is then that of the whole thing."""
+    _optional: tuple = ('vision', 'views', 'size_m')
     id: int
     north_meters: float
     east_meters: float
@@ -148,6 +149,8 @@ class Candidate(_LeavesOutNone):
     frame: str
     crop: str
     vision: Optional[Judgement] = None
+    views: Optional[int] = None
+    size_m: Optional[float] = None
 
 
 class StepResult(BaseModel):

@@ -57,7 +57,7 @@ class MissionSkills(Runtime):
         self.wanted = set()   # the descriptions this command looked for or used
         self.photos_before = self.events_before = 0  # those of earlier commands of this mission, left out of the record
         if before:  # the same flight goes on: what was found stays known, with the pictures that show it best
-            self.sightings = before.sightings
+            self.sightings, self.pilot = before.sightings, before.pilot
             for photo in {self.sightings.best(id)['photo'] for id in self.sightings.things}:
                 self.looks[photo], self.pictures[photo], self.depths[photo] = before.looks[photo], before.pictures[photo], before.depths[photo]
 
