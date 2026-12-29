@@ -7,9 +7,9 @@ import math
 from typing import Any, Optional, Union
 
 from .agent import (
-    AgentMission, AgentUpdate, AimAt, Area, Ask, Blocked, Budgets, Decision, Event, Fly, LimitReached, Limits, Look,
+    AgentMission, AgentUpdate, AimAt, Area, Ask, Blocked, Budgets, Decision, Event, Fly, LimitReached, Limits, Look, Lost,
     MissionRequest, MissionStarted, Move, Option, Photo, Point, Question, Reply, Seen, SeenFrom, Sighting, State,
-    SupervisorState, UserReply, Verdict, View,
+    SupervisorState, TakeOff, UserReply, Verdict, View,
 )
 
 FENCE = [(-50.0, -50.0), (50.0, -50.0), (50.0, 50.0), (-50.0, 50.0)]
@@ -62,10 +62,26 @@ class FakeDroneService:
         self.heading = 0.0
         self.tilt = 0.0
         self.battery_percent = battery_percent
+        self.flying = True
         self.photos = 0
         self.files = (JPEG, PNG)  # what every photo shows; a test puts its own pictures here
 
+    async def take_off(self, command: TakeOff) -> None:
+        if self.flying:
+            raise Lost('the drone is already in the air')
+        self.position = await self.supervisor.allow(self.position.model_copy(update={'up': command.up}))
+        self.flying = True
+
+    async def land(self) -> None:
+        self._must_fly()
+        self.position, self.flying = self.position.model_copy(update={'up': 0}), False
+
+    def _must_fly(self):
+        if not self.flying:
+            raise Lost('the drone is not in the air')
+
     async def fly(self, command: Fly) -> None:
+        self._must_fly()
         to = await self.supervisor.allow(command.point)
         self.battery_percent = max(0.0, self.battery_percent - apart(self.position, to) / 10)
         self.position = to
@@ -95,7 +111,7 @@ class FakeDroneService:
         return self.files[1]
 
     async def state(self) -> State:
-        return State(battery_percent=self.battery_percent, minutes_left=self.battery_percent * 0.15,
+        return State(battery_percent=self.battery_percent, minutes_left=self.battery_percent * 0.15, flying=self.flying,
                      position=self.position, limits=self.supervisor.limits)
 
 
@@ -112,7 +128,7 @@ class FakeModel:
             raise AssertionError(f'no recorded answer left for {call}: {question!r}')
         return self.answers[call].pop(0)
 
-    async def decide(self, summary: str) -> Decision:
+    async def decide(self, summary: str, attempt: int = 0) -> Decision:
         return self._next('decide', summary)
 
     async def see(self, image: bytes, question: str, schema: dict[str, Any]) -> Seen:
@@ -138,6 +154,7 @@ class FakeSkills:
         self.reply = reply or Reply()
         self.budgets = budgets or Budgets()
         self.position = Point(north=0, east=0, up=5)
+        self.flying = True
         self.heading = 0.0
         self.tilt = 0.0
         self.calls: list = []
@@ -147,6 +164,16 @@ class FakeSkills:
         self.calls.append(name)
         if len(self.calls) > self.budgets.skill_calls:
             raise LimitReached('too many skill calls')
+
+    def take_off(self, height: float) -> None:
+        self._called('take_off')
+        if self.flying:
+            raise Lost('the drone is already in the air')
+        self.position, self.flying = self.position.model_copy(update={'up': height}), True
+
+    def land(self) -> None:
+        self._called('land')
+        self.position, self.flying = self.position.model_copy(update={'up': 0}), False
 
     def go_to(self, point: Point, face: Optional[Point] = None) -> None:
         self._called('go_to')
@@ -181,12 +208,19 @@ class FakeSkills:
         self._called('judge')
         return Verdict(answer='yes' if self.things else 'no', reason='rehearsal')
 
-    def area(self, sighting: Sighting) -> Area:
+    def area(self, sighting: Union[Sighting, Area]) -> Area:
         self._called('area')
+        if isinstance(sighting, Area):
+            return sighting
         return Area(outline=[around(sighting, 5, bearing, 0) for bearing in (45, 135, 225, 315)])
 
-    def sweep(self, area: Area, object_size: float) -> list[View]:
+    def rectangle(self, north_south: str, east_west: str) -> Area:
+        self._called('rectangle')
+        return Area(outline=[Point(north=n, east=e, up=0) for n, e in ((0, 0), (0, 10), (10, 10), (10, 0))])
+
+    def sweep(self, area: Union[Area, Sighting], object_size: float, height: Optional[float] = None) -> list[View]:
         self._called('sweep')
+        area = self.area(area)
         return [View(point=Point(north=p.north, east=p.east, up=5), aim=p) for p in area.outline]
 
     def ring(self, target: Sighting, distance: float, heights: list[float], count: int) -> list[View]:
@@ -201,7 +235,7 @@ class FakeSkills:
 
     def state(self) -> State:
         self._called('state')
-        return State(battery_percent=80, minutes_left=12, position=self.position, limits=Limits(geofence=FENCE))
+        return State(battery_percent=80, minutes_left=12, flying=self.flying, position=self.position, limits=Limits(geofence=FENCE))
 
     def tell_user(self, text: str) -> None:
         self._called('tell_user')
@@ -214,7 +248,7 @@ class FakeSkills:
         self._called('checkpoint')
         raise ProgramEnded(Event(at=0, kind='checkpoint', note=why))
 
-    def done(self, answer: str, evidence: list, not_checked: list):
+    def done(self, answer: str, evidence=[], not_checked: list = []):
         self._called('done')
         raise ProgramEnded(Event(at=0, kind='done', note=answer))
 

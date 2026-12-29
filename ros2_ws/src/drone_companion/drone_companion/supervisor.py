@@ -30,6 +30,7 @@ SCAN_MAX_AGE_S = 0.5
 PAUSE_AFTER_S = 1.5     # hover when the ground has been silent this long
 SPEED_MARGIN_M_S = 0.4  # own flights stay this much under the speed limits' ceiling
 CLIMB_STEP_M = 4.0
+TAKE_OFF_S, LAND_S = 20.0, 5.0  # for PX4 to leave the ground, and to start landing
 REMEMBER_S, REMEMBER_WITHIN_M, REACHES_M = 60.0, 8.0, 2.0  # things the lidar no longer sees
 SLOW_EARLY_M = 2.0  # PX4 follows a slower command about half a second late
 YAW_LEAD = 0.25  # radians ahead of the nose; PX4 then turns at about 40 degrees a second
@@ -67,21 +68,25 @@ class Seen:
 
 @dataclass
 class Command:
-    """What to tell PX4: `mode` is None (leave it), 'offboard', 'hold' or 'return'."""
+    """What to tell PX4: `mode` is None (leave it), 'offboard', 'hold', 'return', 'land' or 'take_off' (to `up`)."""
     mode: Optional[str] = None
     velocity: tuple = (0.0, 0.0, 0.0)
     yaw: Optional[float] = None
+    up: Optional[float] = None
 
 
 @dataclass
 class Target:
-    """One flight asked for by the drone service."""
+    """One flight asked for by the drone service: `kind` is fly, take_off or land."""
     id: int
     point: tuple
     face: Optional[float]  # heading on arrival (radians); None keeps the one it has then
     state: str = 'flying'  # flying, arrived, failed
     error: Optional[str] = None
     reason: Optional[str] = None
+    kind: str = 'fly'
+    asked_at: float = 0.0
+    begun: bool = False  # PX4 is landing
 
 
 class Refused(Exception):
@@ -132,22 +137,61 @@ class Supervisor:
         seen = self.seen
         if seen is None or not seen.flying or seen.nav_state in (*LANDING, TAKEOFF):
             raise Refused('Lost', 'the drone is not in the air, or is taking off or landing')
-        if self.returning:
-            raise Refused('LimitReached', f'the drone is going home: {self.returning}')
-        if self.stopping:
-            raise Refused('Blocked', 'the drone is stopping')
+        self._must_be_free()
         if not all(math.isfinite(c) for c in point):
             raise Refused('LimitReached', 'the target is not a place')
         trimmed = allow(self.limits, point)
         if trimmed is None:
             raise Refused('LimitReached', 'the target is outside the geofence or too far from home')
-        self._end('Lost', 'another target replaced this one')
-        self.target = Target(self._next_id, trimmed, face)
-        self._next_id += 1
-        self.contact_at = seen.now
+        self._aim_for(trimmed, face)
         if not self.session:
-            self.session, self._engaged_at, self._last_velocity = True, seen.now, seen.velocity
+            self._engage(seen)
         return self.target
+
+    def take_off(self, up):
+        """Take off to a height, trimmed into the limits. PX4 climbs; the target's end is flown like any other."""
+        seen = self.seen
+        if seen is None:
+            raise Refused('Lost', 'PX4 gives no position yet')
+        if seen.flying:
+            raise Refused('Lost', 'the drone is already in the air')
+        if not math.isfinite(up):
+            raise Refused('LimitReached', 'the target is not a height')
+        if seen.battery is not None and seen.battery <= self._battery_needed(seen):
+            raise Refused('LimitReached', 'the battery is too low to take off')
+        trimmed = allow(self.limits, (*seen.at[:2], up))
+        if trimmed is None:
+            raise Refused('LimitReached', 'the drone is outside the geofence or too far from home')
+        return self._aim_for(trimmed, kind='take_off')
+
+    def land(self):
+        """Land where the drone is."""
+        seen = self.seen
+        if seen is None or not seen.flying:
+            raise Refused('Lost', 'the drone is not in the air')
+        self._must_be_free()
+        self._aim_for(seen.at, kind='land')
+        self.session = False
+        return self.target
+
+    def _must_be_free(self):
+        if self.returning:
+            raise Refused('LimitReached', f'the drone is going home: {self.returning}')
+        if self.stopping:
+            raise Refused('Blocked', 'the drone is stopping')
+
+    def _aim_for(self, point, face=None, kind='fly'):
+        self._end('Lost', 'another target replaced this one')
+        self.target = Target(self._next_id, point, face, kind=kind, asked_at=self.seen.now)
+        self._next_id += 1
+        self.contact_at = self.seen.now
+        return self.target
+
+    def _engage(self, seen):
+        self.session, self._engaged_at, self._last_velocity = True, seen.now, seen.velocity
+
+    def _under_way(self, kind):
+        return bool(self.target and self.target.kind == kind and self.target.state == 'flying')
 
     def contact(self):
         """The Mac was heard."""
@@ -159,6 +203,13 @@ class Supervisor:
         self.seen = seen
         self._watch_battery(seen)
         if not seen.flying:
+            if self._under_way('take_off') and seen.now - self.target.asked_at < TAKE_OFF_S:
+                # PX4 climbs too fast to stop at the height limit; the last metres there are flown slowly by _fly.
+                return Command('take_off', up=min(self.target.point[2], self.limits.height_max_m - CEILING_MARGIN_M - 2))
+            if self._under_way('take_off'):
+                self._end('Lost', 'PX4 did not take off')
+            if self._under_way('land'):
+                self.target.state = 'arrived'
             self._landed()
             return Command()
         if self._took_off_at is None:
@@ -170,6 +221,11 @@ class Supervisor:
         if self.blocked and math.dist(seen.at, self.blocked['at']) > CLEAR_DISTANCE_M:
             self.blocked = None
         self._notice_takeover(seen)
+        if self._under_way('take_off') and not self.session and seen.nav_state != TAKEOFF:
+            if seen.nav_state == LOITER:  # PX4 has climbed; the drone service flies from here on
+                self._engage(seen)
+            else:
+                self._end('Lost', 'another command took over')
         self._must_go_home(seen)
 
         stop = self._danger(seen)
@@ -181,6 +237,8 @@ class Supervisor:
             return self._go_home(seen)
         if self.session:
             return self._fly(seen)
+        if self._under_way('land'):
+            return self._land(seen)
         if self.stopping:
             return Command('hold')
         return Command()
@@ -392,6 +450,18 @@ class Supervisor:
             speed = min(speed, math.sqrt(slow ** 2 + room))
         v = tuple(c / max(distance, 1e-6) * speed for c in to)
         return self._move(seen, slowed(self.limits, seen.at, v), yaw)
+
+    def _land(self, seen):
+        target = self.target
+        if seen.nav_state in LANDING:
+            target.begun = True
+        elif target.begun:
+            self._end('Lost', 'another command took over')
+        elif seen.now - target.asked_at > LAND_S:
+            self._end('Lost', 'PX4 did not accept the landing')
+        else:
+            return Command('land')
+        return Command()
 
     def _move(self, seen, velocity, yaw=None):
         """An Offboard command that speeds up gently and slows down at once."""

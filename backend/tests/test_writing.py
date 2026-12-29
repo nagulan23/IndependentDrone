@@ -1,0 +1,313 @@
+"""Views, the skill runtime on a fake drone, rehearsal, and writing programs with a recorded model."""
+import math
+import re
+
+from agent.model import LocalModel
+from agent.rehearsal import problems, Rehearsal, rehearse
+from agent.runtime import Runtime
+from agent.sandbox import Sandbox
+from agent.views import aim_from, outline, rectangle, sweep
+from agent.writing import BLOCK, EXAMPLES, examples_for, first_summary, in_metres, read_answer, write_program
+from contracts.agent import Blocked, Decision, Heading, LimitReached, Limits, Point, Reply, Sighting, Skills, State, Tilt
+from contracts.fakes import FakeDroneService, FakeModel, FENCE
+import numpy as np
+import pytest
+
+LIMITS = Limits(geofence=FENCE)
+AIR = State(battery_percent=90, minutes_left=13, flying=True, position=Point(north=0, east=0, up=5), limits=LIMITS)
+GROUND = AIR.model_copy(update={'flying': False, 'position': Point(north=0, east=0, up=0)})
+THING = Sighting(id=1, label='box', confidence=.9, north=10, east=0, up=1, size_m=1, top_m=2, photo='1')
+
+
+@pytest.fixture
+async def sandbox():
+    async with Sandbox() as box:
+        yield box
+
+
+def corners(area):
+    return (min(p.north for p in area.outline), max(p.north for p in area.outline),
+            min(p.east for p in area.outline), max(p.east for p in area.outline))
+
+
+@pytest.mark.parametrize('north_south, east_west, box', [
+    ('15 to 35 m north', '5 m west to 25 m east', (15, 35, -5, 25)),
+    ('12 to 30 m south', 'from 4 metres to 20 metres west', (-30, -12, -20, -4)),
+    ('20 m south to 5.5 m north', '0 to 12 m east', (-20, 5.5, 0, 12)),
+    ('-20 to 5', '-3 to 3', (-20, 5, -3, 3))])
+def test_an_area_in_the_users_words(north_south, east_west, box):
+    assert corners(rectangle(north_south, east_west)) == box
+
+
+@pytest.mark.parametrize('words', ['10 m north', '5 m west to 9 m east', 'everywhere', '5 to 5 m north', '1 to 2 to 3 m north'])
+def test_words_that_are_no_stretch_are_refused(words):
+    with pytest.raises(ValueError):
+        rectangle(words, '1 to 2 m east')
+
+
+@pytest.mark.parametrize('height', [None, 7])
+def test_a_sweep_leaves_no_gap_and_flies_no_higher_than_the_object_can_be_seen(height):
+    found = sweep(rectangle('20 m south to 13 m north', '7 to 31 m east'), .5, LIMITS, height)
+    up = found[0].point.up
+    assert up == pytest.approx(height or .5 * 1108.5 / 48)
+    half = up * 360 / 1108.5, up * 640 / 1108.5
+    for north in np.linspace(-20, 13, 34):
+        for east in np.linspace(7, 31, 25):
+            assert any(abs(v.point.north - north) <= half[0] + .01 and abs(v.point.east - east) <= half[1] + .01 for v in found)
+
+
+def test_a_sweep_that_cannot_work_says_so():
+    lawn = rectangle('0 to 30 m north', '0 to 20 m east')
+    for size, height in ((.05, None), (.15, None), (.3, 20)):  # below the lowest height, too many photos, too high
+        with pytest.raises(LimitReached):
+            sweep(lawn, size, LIMITS, height)
+    assert max(v.point.up for v in sweep(lawn, 9, LIMITS)) == 30
+
+
+@pytest.mark.parametrize('target, heading, tilt', [
+    (Point(north=10, east=0, up=5), 0, 0), (Point(north=0, east=10, up=-5), 90, -45), (Point(north=0, east=0, up=0), 77, -90)])
+def test_aiming_at_a_place(target, heading, tilt):
+    assert aim_from(Point(north=0, east=0, up=5), target, 77) == pytest.approx((heading, tilt))
+
+
+def test_the_outline_of_a_lawn_leaves_out_the_shed_on_it():
+    norths, easts = (v.ravel() for v in np.mgrid[0:10:.1, 0:6:.1])
+    ups = np.where((norths > 8) & (easts > 4), 2.5, 0.0)
+    ups[::7] = np.nan
+    assert corners(outline(norths, easts, ups)) == pytest.approx((0, 9.9, 0, 5.9), abs=.2)
+    assert outline(norths, easts, np.full(norths.shape, np.nan)) is None
+
+
+class Drone(FakeDroneService):
+    def __init__(self):
+        super().__init__()
+        self.path = []
+
+    async def fly(self, command):
+        await super().fly(command)
+        self.path.append((self.position.north, self.position.east, self.position.up))
+
+
+async def test_flying_climbs_first_and_comes_down_last():
+    drone = Drone()
+    runtime = Runtime(drone, FakeModel())
+    assert isinstance(Rehearsal(LIMITS), Skills)
+    await runtime.go_to(Point(north=10, east=0, up=12), Point(north=10, east=0, up=0))
+    assert drone.path == [(0, 0, 12), (10, 0, 12)] and drone.tilt == -90
+    await runtime.go_to(Point(north=0, east=0, up=4))
+    assert drone.path[2:] == [(0, 0, 12), (0, 0, 4)]
+    await runtime.view_from(THING, 5, 90, 1)
+    assert drone.path[-1] == pytest.approx((10, 5, 1.5)) and (drone.heading, drone.tilt) == pytest.approx((270, 0))
+
+
+async def test_every_way_to_aim():
+    drone = Drone()
+    runtime = Runtime(drone, FakeModel())
+    for target, now in ((Heading(degrees=90), (90, 0)), (Tilt(degrees=-30), (90, -30)), ((-10, -5), (350, -5)),
+                        (THING, (0, math.degrees(math.atan2(-4, 10))))):
+        await runtime.aim(target)
+        assert (drone.heading, drone.tilt) == pytest.approx(now)
+
+
+async def test_a_program_flies_the_real_skills(sandbox):
+    drone, said = Drone(), []
+
+    async def ask(question, options, wait_s):
+        said.append((question, options, wait_s))
+        return Reply(text='2', choice=options[1])
+    program = '''
+views = sweep(rectangle("5 to 15 m north", "5 m west to 5 m east"), 1.0)
+for view in views:
+    go_to(view.point, view.aim)
+tell_user("half way")
+reply = ask_user("Which?", ["left", "right"], 9999)
+done(f"{len(views)} {reply.choice}", [], [])
+'''
+    result = await sandbox.run(program, Runtime(drone, FakeModel(), tell=said.append, ask=ask))
+    assert result.event.note == '1 right' and said == ['half way', ('Which?', ['left', 'right'], 120)]
+    assert drone.position.north == 10
+
+
+async def test_the_worked_examples_are_fit_to_fly(sandbox):
+    for _, example in EXAMPLES:
+        (program,), start = BLOCK.findall(example), AIR if 'already flying' in example else GROUND
+        assert await sandbox.check(program) == []
+        rehearsals = await rehearse(sandbox, program, AIR.limits, start)
+        assert problems(rehearsals) == [], program
+        for case, drone, _ in rehearsals:  # a question comes where the thing is, and only "Stay here" keeps the drone there
+            if drone.asked_at:
+                assert drone.flying == case.endswith('last answer')
+
+
+@pytest.mark.parametrize('program, problem', [
+    ('thing = find("a")[0]\ndone("x", [thing], [])', 'when there is nothing to find: line 1: IndexError'),
+    ('a, b = find("a") or [1, 2]\ndone("x", [], [])', 'when there is one thing to find'),
+    ('if len(find("a")) > 1:\n    choice = ask_user("Which?", ["l"]).choice\n    print(choice.upper())\ndone("x", [], [])',
+     'when there are three things to find: line 3: AttributeError'),
+    ('find("a")', 'without done()'),
+    ('go_to(Point(200, 0, 5))\ndone("x", [], [])', 'outside the area'),
+    ('for i in range(9):\n    find("a")\ndone("x", [], [])', 'called 9 times without flying or aiming'),
+    ('if not known("house"):\n    done("There is no house", [], [])\ndone("x", [], [])', 'known("house") is always empty'),
+    ('for i in range(70):\n    aim((i, 0))\n    find("a")\ndone("x", [], [])', '70 photos'),
+])
+async def test_a_rehearsal_finds_what_goes_wrong(sandbox, program, problem):
+    assert problem in ' '.join(problems(await rehearse(sandbox, program, LIMITS, AIR)))
+
+
+def test_the_program_is_read_from_the_answer():
+    text = 'It looks.\nYes counts.\n\n```python\nlook()\n```\nGood luck!'
+    assert read_answer(text) == Decision(description='It looks.\nYes counts.', program='look()\n')
+    assert read_answer('```\nlook()').program == 'look()\n'
+    for text in ('I cannot.', '```python\n```'):
+        with pytest.raises(ValueError):
+            read_answer(text)
+
+
+def test_the_model_never_sees_latitude_and_longitude():
+    home = (47.0, 8.0)
+    for place in ('latitude 47.001, longitude 7.999', '47.001, 7.999', 'lat 47.001 lon 7.999', '47.001° 7.999°'):
+        assert in_metres(f'Go to {place} at 12 m', home) == 'Go to the point 111.3 m north and 75.9 m west at 12 m'
+    assert in_metres('Search 10.5 to 20.5 m north', home) == 'Search 10.5 to 20.5 m north'
+
+
+async def test_a_wrong_program_goes_back_with_the_reason(sandbox):
+    summary = first_summary('Find it', GROUND)
+    bad, good = Decision(description='', program='fnd("it")\n'), Decision(description='', program='done("ok", [], [])\n')
+    model = FakeModel(decisions=(bad, good))
+    written = await write_program(model, sandbox, summary, GROUND)
+    assert written.decision == good and len(written.tries) == 2 and len(written.rehearsals) == 5
+    again = model.asked[1][1]
+    assert again.startswith(summary) and 'Name `fnd` used when not defined' in again and 'fnd("it")\n```' in again
+    written = await write_program(FakeModel(decisions=(bad, bad, bad, good)), sandbox, summary, GROUND)
+    assert written.decision is None and len(written.tries) == 3
+
+
+async def test_the_model_is_asked_for_a_program(fake_ollama):
+    seen = fake_ollama(lambda _: {'message': {'content': 'Looks.\n```python\nlook()\n```'}})
+    assert (await LocalModel('m').decide('Request: look')).program == 'look()\n'
+    assert seen[0]['options']['num_ctx'] == 4096 and 'format' not in seen[0]
+    assert seen[0]['messages'][0]['role'] == 'system' and seen[0]['messages'][1]['content'] == 'Request: look'
+
+
+async def test_the_program_takes_off_and_lands_itself(sandbox):
+    drone = Drone()
+    drone.flying, drone.position = False, Point(north=0, east=0, up=0)
+    result = await sandbox.run('take_off(4)\nhigh = state().position.up\nland()\ndone(f"{high} {state().flying}", [], [])', Runtime(drone, FakeModel()))
+    assert result.event.note == '4.0 False' and drone.position.up == 0
+    for program, start, problem in (('go_to(Point(1, 1, 5))', GROUND, 'take_off(height) comes first'),
+                                    ('take_off(5)', AIR, 'already in the air')):
+        assert problem in ' '.join(problems(await rehearse(sandbox, program + '\ndone("x", [], [])', LIMITS, start)))
+
+
+def test_the_model_is_told_where_the_drone_is():
+    assert 'on the ground at its start.' in first_summary('x', GROUND)
+    away = AIR.model_copy(update={'position': Point(north=-3, east=4, up=5)})
+    assert 'is already flying, 5 m up, 3 m south and 4 m east of its start.' in first_summary('x', away)
+
+
+async def test_a_program_that_lands_only_sometimes_goes_back(sandbox):
+    program = 'if find("a"):\n    land()\ndone("x", [], [])'
+    assert problems(await rehearse(sandbox, program, LIMITS, AIR)) == [
+        'when there is nothing to find: it comes to done() without land() and is left in the air, but when there is one thing to find it lands; put land() on the line right before done(), not inside an if or else, or leave land() out if the user asked to stay up']
+
+
+async def test_judge_takes_no_open_question(sandbox):
+    program = 'things = find("a")\nif things:\n    judge("How tall is it?", things[0])\ndone("x", [], [])'
+    assert 'no yes-or-no question' in problems(await rehearse(sandbox, program, LIMITS, AIR))[0]
+
+
+def test_an_area_with_its_directions_the_other_way_round():
+    assert corners(rectangle('5 to 15 m west', '10 to 20 m north')) == (10, 20, -15, -5)
+
+
+async def test_the_drone_does_not_land_on_something_tall():
+    runtime = Runtime(Drone(), FakeModel())
+    runtime.sightings.known = lambda what=None: [THING.model_copy(update={'north': 0})]
+    with pytest.raises(Blocked, match='land beside it'):
+        await runtime.land()
+    runtime.sightings.known = lambda what=None: [THING, THING.model_copy(update={'north': 0, 'top_m': .1})]
+    await runtime.land()
+
+
+async def test_a_landing_after_done_goes_back(sandbox):
+    bad = Decision(description='', program='done("x", [], [])\nland()\n')
+    written = await write_program(FakeModel(decisions=(bad,) * 3), sandbox, 'x', AIR)
+    assert 'never reached' in written.tries[0][1][0]
+
+
+async def test_a_name_without_a_value_is_explained(sandbox):
+    program = 'take_off(5)\ncars = find("car")\nif cars:\n    best = cars\nland()\ndone("x", best, [])\n'
+    wrong = problems(await rehearse(sandbox, program, AIR.limits, GROUND))
+    assert len(wrong) == 1 and 'best never got a value on this path; give it one at the top' in wrong[0]
+
+
+async def test_an_unset_name_starts_empty_and_nothing_that_flies_is_added(sandbox):
+    program = 'take_off(5)\ncars = find("car")\nif cars:\n    best = cars\nland()\ndone("x", best, [])\n'
+    written = await write_program(FakeModel(decisions=(Decision(description='', program=program),)), sandbox, 'x', GROUND)
+    assert written.decision.program == 'best = []\n' + program and len(written.tries) == 1
+
+
+async def test_staying_up_when_nothing_is_found_is_taken_only_on_the_last_try_and_said(sandbox):
+    program = 'take_off(5)\ncars = find("car")\nif cars:\n    land()\ndone("x", cars, [])\n'
+    written = await write_program(FakeModel(decisions=(Decision(description='Looks.', program=program),) * 3), sandbox, 'x', GROUND)
+    assert len(written.tries) == 3 and all('left in the air' in wrong[0] for _, wrong in written.tries)
+    assert written.decision.description == 'Looks. If it finds nothing, it stays in the air.'
+    assert written.decision.program == program
+
+
+def test_the_examples_shown_fit_the_request():
+    def shown(request, state=GROUND):
+        return re.findall('^Request: (.*)', examples_for(first_summary(request, state)), re.M)
+    assert shown('Look for a cat from 3 to 9 m north and 2 to 8 m east')[-1].startswith('Fly at 7 m and count')
+    assert shown('Hover over the well')[-1].startswith('Hover')
+    assert shown('Take a photo of the statue')[-1].startswith('Photograph')
+    assert all(len(shown(r)) == 3 for r in ('x', 'Land', 'Find the cat', 'Tell me a story'))
+
+
+async def test_hovering_for_ever_without_an_answer_goes_back(sandbox):
+    program = 'take_off(5)\nif ask_user("Back?", ["Come back", "Stay here"]).choice == "Come back":\n    land()\ndone("x", [], [])\n'
+    assert 'nobody may answer' in problems(await rehearse(sandbox, program, AIR.limits, GROUND))[0]
+
+
+async def test_a_list_stands_for_its_surest_thing_where_one_belongs(sandbox):
+    program = 'take_off(5)\ncars = find("car")\nif cars:\n    view_from(cars, 3, 0, 4)\n    for v in sweep(cars, 1.0):\n        go_to(v.point)\nland()\ndone("x", cars, [])\n'
+    assert await sandbox.check(program) == []
+    assert problems(await rehearse(sandbox, program, AIR.limits, GROUND)) == []
+    empty = 'take_off(5)\njudge("Is it red?", find("car"))\nland()\ndone("x", [], [])\n'
+    assert 'empty list' in problems(await rehearse(sandbox, empty, AIR.limits, GROUND))[0]
+
+
+def test_a_program_without_its_fence_is_read_too():
+    read = read_answer('It flies.\n\ntake_off(5)\ncars = find("car")\nif cars:\n    land()\ndone("x", cars, [])')
+    assert read.description == 'It flies.' and read.program.startswith('take_off(5)\n') and read.program.endswith('done("x", cars, [])\n')
+    for words in ('I cannot do that.', 'The answer = 3 is done.'):
+        with pytest.raises(ValueError):
+            read_answer(words)
+
+
+async def test_only_the_real_reason_goes_back(sandbox):
+    """A program that breaks before its land() was also told that land() comes after done(), and put the wrong thing right."""
+    bad = Decision(description='', program='take_off(5)\nsweep(rectangle("5 to 9 m north", "5 to 9 m east"), 0.5, 15)\nland()\ndone("x", [], [])\n')
+    written = await write_program(FakeModel(decisions=(bad,) * 3), sandbox, 'x', GROUND)
+    assert len(written.tries[0][1]) == 1 and 'Leave the height out: sweep(area, 0.5)' in written.tries[0][1][0]
+
+
+async def test_a_question_only_when_something_is_found_goes_back(sandbox):
+    program = ('take_off(5)\ncars = find("car")\nif cars:\n    if ask_user("Back?", ["Come back", "Stay here"]).choice != "Stay here":\n'
+               '        land()\ndone("x", cars, [])\n')
+    assert 'after the if and else' in problems(await rehearse(sandbox, program, AIR.limits, GROUND))[0]
+
+
+def test_the_examples_fit_a_drone_in_the_air_and_the_ending_asked_for():
+    on_ground = examples_for('Request: Is the shed open?\nThe drone is on the ground at its start.')
+    assert 'take_off(' in on_ground and 'ask_user(' in on_ground
+    flying = examples_for('Request: Is the shed open?\nThe drone is already flying, 5 m up, over its start.')
+    assert 'take_off(' not in flying and 'on the ground' not in flying
+    for request in ('Is the shed open? Come back and land afterwards.', 'Look for a ball, then come back', 'Is the shed open? Land at the start.'):
+        home = examples_for(f'Request: {request}\nThe drone is on the ground at its start.')
+        assert 'Then come back and land.' in home and '\nland()\ndone(' in home and 'ask_user(' not in home.replace('without a question', '')
+
+
+def test_a_request_that_is_no_job_is_shown_that_example_last():
+    shown = examples_for('Request: What is the weather like today?\nThe drone is on the ground at its start.')
+    assert shown.rindex('Request: Water the flowers.') == shown.rindex('Request: ')

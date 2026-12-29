@@ -8,7 +8,7 @@ from conftest import http_server
 from contracts.agent import AimAt, Blocked, Fly, Lost, Point
 import pytest
 
-STATE = {'battery_percent': 80, 'minutes_left': 9, 'position': {'north': 0, 'east': 0, 'up': 5},
+STATE = {'battery_percent': 80, 'minutes_left': 9, 'flying': True, 'position': {'north': 0, 'east': 0, 'up': 5},
          'limits': {'geofence': [[0, 0], [0, 1], [1, 0]]}}
 LOOK = {'photo_id': '3', 'taken_at': 1, 'position': {'north': 0, 'east': 0, 'up': 5}, 'heading': 0, 'tilt': -5,
         'width': 1280, 'height': 720, 'focal_px': 1108.5}
@@ -49,3 +49,14 @@ async def test_a_photo_with_its_files():
         drone = DroneClient(url)
         look = await drone.look()
         assert (look.photo_id, await drone.photo('3'), await drone.depth('3')) == ('3', b'picture', b'depth')
+
+
+async def test_the_drone_hears_from_us_while_the_model_thinks(monkeypatch):
+    monkeypatch.setattr(agent.drone, 'SIGN_OF_LIFE_S', .05)
+    asked = []
+    with http_server(lambda method, path, body: (asked.append(path), (200, STATE))[1]) as url:
+        async with DroneClient(url).in_touch():
+            await asyncio.sleep(.2)
+        heard = len(asked)
+        await asyncio.sleep(.1)
+    assert heard >= 2 and len(asked) <= heard + 1

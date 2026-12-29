@@ -116,6 +116,7 @@ class Budgets(Message):
 class State(Message):
     battery_percent: float
     minutes_left: float
+    flying: bool
     position: Point
     limits: Limits
 
@@ -153,22 +154,64 @@ Aim = Union[Point, Sighting, Heading, Tilt, tuple[float, float]]  # the pair is 
 class Skills(Protocol):
     """What a program can call. `checkpoint` and `done` end the program."""
 
-    def go_to(self, point: Point, face: Optional[Point] = None) -> None: ...
-    def move(self, forward: float, right: float, up: float) -> None: ...
-    def aim(self, target: Aim) -> None: ...
-    def view_from(self, target: Sighting, distance: float, bearing: float, height: float) -> None: ...
-    def look(self) -> Photo: ...
-    def find(self, what: str, photo: Optional[Photo] = None) -> list[Sighting]: ...
-    def judge(self, question: str, about: Union[Photo, Sighting]) -> Verdict: ...
-    def area(self, sighting: Sighting) -> Area: ...
-    def sweep(self, area: Area, object_size: float) -> list[View]: ...
-    def ring(self, target: Sighting, distance: float, heights: list[float], count: int) -> list[View]: ...
-    def known(self, what: Optional[str] = None) -> list[Sighting]: ...
-    def state(self) -> State: ...
-    def tell_user(self, text: str) -> None: ...
-    def ask_user(self, question: str, options: list[Union[Sighting, str]] = [], wait_s: int = 120) -> Reply: ...
-    def checkpoint(self, why: str) -> NoReturn: ...
-    def done(self, answer: str, evidence: list[Sighting], not_checked: list[Union[View, str]]) -> NoReturn: ...
+    def take_off(self, height: float) -> None:
+        """Leave the ground and climb to `height` metres. Nothing else flies before it."""
+
+    def land(self) -> None:
+        """Come down and land where the drone is now. Nothing happens on the ground."""
+
+    def go_to(self, point: Point, face: Optional[Point] = None) -> None:
+        """Fly to a point: climb first, then level, then down. With `face`, end with the camera aimed at that place."""
+
+    def move(self, forward: float, right: float, up: float) -> None:
+        """A short move in metres from here, relative to where the drone faces."""
+
+    def aim(self, target: Aim) -> None:
+        """Turn the drone and tilt the camera towards a target, without flying."""
+
+    def view_from(self, target: Sighting, distance: float, bearing: float, height: float) -> None:
+        """Fly to `distance` metres from a sighting, on its side `bearing` (degrees), `height` metres up, and aim at it."""
+
+    def look(self) -> Photo:
+        """Take a photo with what the camera is aimed at."""
+
+    def find(self, what: str, photo: Optional[Photo] = None) -> list[Sighting]:
+        """Everything of that description in the photo, or in a new one taken from here; often empty."""
+
+    def judge(self, question: str, about: Union[Photo, Sighting]) -> Verdict:
+        """Look closely at a photo or a sighting to answer one yes-or-no question about how it looks."""
+
+    def area(self, sighting: Union[Sighting, Area]) -> Area:
+        """The outline on the ground of something large that was found, such as a lawn."""
+
+    def rectangle(self, north_south: str, east_west: str) -> Area:
+        """An area from the user's own words, such as rectangle("30 to 10 m south", "5 m west to 12 m east")."""
+
+    def sweep(self, area: Union[Area, Sighting], object_size: float, height: Optional[float] = None) -> list[View]:
+        """Views straight down that cover an area, low enough to see an object of that size in metres, or from `height` if
+        the user named one. Fly them as they are: lower ones leave gaps."""
+
+    def ring(self, target: Sighting, distance: float, heights: list[float], count: int) -> list[View]:
+        """`count` views around a target at each of the heights, `distance` metres from it."""
+
+    def known(self, what: Optional[str] = None) -> list[Sighting]:
+        """Everything found so far in this mission, each thing once."""
+
+    def state(self) -> State:
+        """Battery, minutes left, whether it is flying, and where the drone is."""
+
+    def tell_user(self, text: str) -> None:
+        """Say something to the user without waiting."""
+
+    def ask_user(self, question: str, options: list[Union[Sighting, str]] = [], wait_s: int = 120) -> Reply:
+        """Ask the user and wait. `choice` is the option they picked; both fields are None when nobody answered."""
+
+    def checkpoint(self, why: str) -> NoReturn:
+        """End this program, so that a new one can be written with what is known now."""
+
+    def done(self, answer: str, evidence: Union[list[Union[Sighting, Photo, None]], Sighting, Photo, None] = [],
+             not_checked: list[Union[View, str]] = []) -> NoReturn:
+        """End the mission with the answer to the user, what shows it, and what could not be checked."""
 
 
 # --- Events and messages to the user ----------------------------------------------------------
@@ -182,6 +225,27 @@ class Event(Message):
     at: int  # ms since 1970, like the times the dashboard already gets
     kind: EventKind
     note: str
+
+
+class Findings(Message):
+    """What a program gave to `done`."""
+    answer: str
+    evidence: list[Union[Sighting, Photo]] = []
+    not_checked: list[Union[View, str]] = []
+
+
+class Call(Message):
+    """One skill call of a program."""
+    skill: str
+    args: dict[str, Any] = {}
+
+
+class ProgramResult(Message):
+    """How a program ended or paused. With `saved` it is paused and can go on from there, also in another process."""
+    event: Event
+    findings: Optional[Findings] = None  # after `done`
+    calls: list[Call] = []
+    saved: Optional[str] = None
 
 
 class ProgramRun(Message):
@@ -264,12 +328,16 @@ class Seen(Message):
 
 @runtime_checkable
 class ModelClient(Protocol):
-    async def decide(self, summary: str) -> Decision: ...
+    async def decide(self, summary: str, attempt: int = 0) -> Decision: ...  # attempt: how many were refused before
     async def see(self, image: bytes, question: str, schema: dict[str, Any]) -> Seen: ...
     async def write(self, record: str) -> str: ...
 
 
 # --- Drone service and supervisor -------------------------------------------------------------
+
+class TakeOff(Message):
+    up: float
+
 
 class Fly(Message):
     point: Point
@@ -316,6 +384,8 @@ class SupervisorState(Message):
 class DroneService(Protocol):
     """Raises Blocked, LimitReached or Lost; over HTTP that is a ServiceError."""
 
+    async def take_off(self, command: TakeOff) -> None: ...
+    async def land(self) -> None: ...
     async def fly(self, command: Fly) -> None: ...
     async def move(self, command: Move) -> None: ...
     async def aim(self, command: AimAt) -> None: ...

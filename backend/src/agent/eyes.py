@@ -6,6 +6,7 @@ import numpy as np
 from PIL import Image
 
 from .sight import measure, read_depth, Sightings, without_repeats
+from .views import yes_or_no
 
 DARK = 20            # mean brightness, of 255, below which nothing can be made out
 GRID = 1000          # the model gives boxes on a 0 to 1000 grid over the picture
@@ -69,6 +70,7 @@ class Eyes:
         return self.sightings.add(what, look, [f for f in found if f[1]])
 
     async def judge(self, question: str, about: Photo | Sighting) -> Verdict:
+        yes_or_no(question)
         if isinstance(about, Photo):
             picture, measured = self.pictures[about.id], ''
         else:
