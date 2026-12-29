@@ -24,12 +24,17 @@ class Rehearsal(FakeSkills):
         self.limits, self.answers = limits, answers
         self.position = start.position if start else Point(north=0, east=0, up=0)
         self.flying = bool(start and start.flying)
+        self.has_landed = False
         self.seen = list(known)  # what the mission had found before this program
         self.asked_too_early = None  # what known() was asked for before anything was looked for
+        self.asked_known = []  # the words known() was asked for while nothing of that name was found
         self.asked_at = []  # where the drone was at each question
         self.searched = []  # (what, from where, which way, tilt) of each find
 
     def _must_fly(self):
+        if not self.flying and self.has_landed:
+            raise Lost('the drone has already landed and cannot fly on. Come home and land in one place only: at the end, after ask_user(). '
+                       'Take the earlier land() out, also where nothing was found')
         if not self.flying:
             raise Lost('the drone is on the ground; take_off(height) comes first. Add it as the first line and keep the rest and the ending as they are')
 
@@ -38,6 +43,10 @@ class Rehearsal(FakeSkills):
             raise Lost('the drone is already in the air; take the line with take_off() out')
         super().take_off(height)
         self._fly(self.position)
+
+    def land(self) -> None:
+        super().land()
+        self.has_landed = True
 
     def _fly(self, point):
         self._must_fly()
@@ -84,6 +93,8 @@ class Rehearsal(FakeSkills):
     def known(self, what: str | None = None) -> list[Sighting]:
         if not self.searched and not any(what in (None, s.label) for s in self.seen):
             self.asked_too_early = self.asked_too_early or what or ''
+        if what and not any(what == s.label for s in self.seen):
+            self.asked_known.append(what)
         return super().known(what)
 
     def judge(self, question: str, about: Photo | Sighting) -> Verdict:
@@ -135,6 +146,7 @@ NO_VALUE = re.compile(r"NameError: name '(\w+)' is not defined")
 def problems(rehearsals) -> list[str]:
     """What went wrong, each thing once, for the model to put right."""
     found = {}
+    looked_for = {what for _, drone, _ in rehearsals for what, *_ in drone.searched}
     for case, drone, result in rehearsals:
         looks = Counter((what, at.north, at.east, at.up, heading, tilt) for what, at, heading, tilt in drone.searched)
         if looks and max(looks.values()) > SAME_LOOKS:
@@ -142,9 +154,12 @@ def problems(rehearsals) -> list[str]:
                              'aiming in between, so every photo shows the same' + (
                                  '; in the loop over the views, call go_to(view.point, view.aim) before find()'
                                  if any(call.skill in ('sweep', 'ring') for call in result.calls) else ''), case)
-        if drone.asked_too_early is not None and drone.asked_too_early not in {what for what, *_ in drone.searched}:
-            found.setdefault(f'known("{drone.asked_too_early}") is always empty before a find(): turn round and look for it with '
-                             'find() first', case)
+        if drone.asked_too_early is not None and not drone.searched:
+            found.setdefault(f'known("{drone.asked_too_early}") is always empty before a find(): turn round and look for it first, with '
+                             f'`for heading in range(0, 360, 45):`, in it aim((heading, -20)) and find("{drone.asked_too_early}"), and call known() after the loop', case)
+        elif other := next((what for what in drone.asked_known if what not in looked_for), None):
+            found.setdefault(f'known("{other}") is always empty, because find() never looked for "{other}"; use the same words in both: '
+                             + ' or '.join(f'known("{what}")' for what in sorted(looked_for)), case)
         if len(drone.searched) > MOST_VIEWS:
             found.setdefault(f'it takes {len(drone.searched)} photos; {MOST_VIEWS} is the most for a mission', case)
         if not (result.event.kind == 'done' or (result.event.kind == 'checkpoint' and result.calls

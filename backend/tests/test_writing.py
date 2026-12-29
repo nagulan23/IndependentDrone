@@ -205,6 +205,25 @@ def test_the_model_is_told_where_the_drone_is():
     assert 'is already flying, 5 m up, 3 m south and 4 m east of its start.' in first_summary('x', away)
 
 
+async def test_known_with_words_nothing_was_looked_for_by_is_refused(sandbox):
+    look = 'take_off(6)\nfor heading in range(0, 360, 45):\n    aim((heading, -20))\n    find("blue kite")\n'
+    end = 'reply = ask_user("Shall I come back?", ["Come back", "Stay here"])\nif reply.choice != "Stay here":\n    go_to(Point(0, 0, 6))\n    land()\ndone("Looked.", kites, [])'
+
+    async def wrong(program):
+        return ' '.join(problems(await rehearse(sandbox, program, Limits(geofence=FENCE))))
+    early = await wrong('take_off(6)\nkites = known("kite")\n' + end)
+    assert 'always empty before' in early and 'for heading in range(0, 360, 45)' in early
+    assert 'known("blue kite")' in await wrong(look + 'kites = known("kite")\n' + end)
+    assert 'known(' not in await wrong(look + 'kites = known("blue kite")\n' + end)
+
+
+async def test_flying_on_after_landing_is_explained(sandbox):
+    program = ('take_off(6)\ngo_to(Point(0, 0, 6))\nland()\nreply = ask_user("Shall I come back?", ["Come back", "Stay here"])\n'
+               'if reply.choice != "Stay here":\n    go_to(Point(0, 0, 6))\n    land()\ndone("No kite.", [], [])')
+    wrong = ' '.join(problems(await rehearse(sandbox, program, Limits(geofence=FENCE))))
+    assert 'has already landed' in wrong and 'first line' not in wrong
+
+
 async def test_a_program_that_lands_only_sometimes_goes_back(sandbox):
     program = 'if find("a"):\n    land()\ndone("x", [], [])'
     assert problems(await rehearse(sandbox, program, LIMITS, AIR)) == [

@@ -75,6 +75,7 @@ runCheck(async () => {
 
   // 3. The pictures, ranked by the vision model.
   const [ve, vn] = askVm('./phase5_objects.sh --truth');
+  await sleep(200); // askVm blocks this script; the backend may have closed the idle connection meanwhile, and fetch must notice
   const { search } = await api('GET', '/api/drone/mission'); // what the backend ranked
   const candidates = search.candidates;
   const cards = page.getByTestId('candidate');

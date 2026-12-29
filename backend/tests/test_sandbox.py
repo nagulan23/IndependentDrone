@@ -209,6 +209,12 @@ async def test_the_advice_fits_the_mistake(sandbox, program, advice):
     assert advice in (await sandbox.check(program))[0]
 
 
+async def test_a_pick_that_can_be_words_is_explained(sandbox):
+    wrong = await sandbox.check('dogs = known("dog")\nif dogs:\n    dog = dogs[0]\n    picked = ask_user("Which one?", dogs).choice\n'
+                                '    if picked:\n        dog = picked\n    go_to(Point(dog.north, dog.east, 5))\ndone("Dog.", [], [])')
+    assert 'isinstance(picked, Sighting)' in wrong[0]
+
+
 async def test_a_name_that_can_still_be_a_list_is_explained(sandbox):
     program = 'tree = None\nif known("tree"):\n    tree = max(known("tree"), key=lambda t: t.top_m)\nif not tree:\n    tree = find("tree")\nif tree:\n    look() if tree.top_m > 3 else None\n'
     assert 'under a new name' in (await sandbox.check(program))[0]
