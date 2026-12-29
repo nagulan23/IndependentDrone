@@ -16,7 +16,7 @@ from . import views
 from .eyes import ANSWER, Eyes, facts, JUDGE
 from .pilot import Pilot
 from .report import placed
-from .sight import to_world
+from .sight import ground_range, to_world
 from .space import CLEAR_M as KEEP_M
 
 log = logging.getLogger('runtime')
@@ -30,6 +30,7 @@ SAME_PLACE_M = 1.5      # a thing found this near to where it was is the same, a
 MOVED_M = 4.0           # up to here it has moved a little, and the view is moved with it
 SIDES = 3               # what was found is looked at again from this many sides before known() gives it to a program
 SIDE_BACK_M, SIDE_ABOVE_M = 4.0, 3.0  # from it, and above its top
+APPROACH_M, MOST_TRIES, MOST_FAR = 20.0, 3, 2  # a thing too far to measure is gone to until it is this near; tries for each, and things
 SIZES_DIFFER = 3.0      # things of one description that differ by this factor in size are said to the user
 
 
@@ -58,6 +59,8 @@ class Runtime(Eyes):
         the drone then comes back to where it was."""
         here = None if photo else (await self.drone.state()).position
         found = await super().find(what, photo)
+        if here and self.unmeasured:
+            found = [*found, *await self._measure_far(what, here)]
         if not here or not found or self.looks[found[0].photo].tilt < -60:
             return found
         for thing in found:
@@ -128,6 +131,59 @@ class Runtime(Eyes):
         question = f'Is this a {what}? Both its kind and its colour, if one is named, must fit.'
         answer = await self.model.see(self._close_up(about, seen), JUDGE.format(question=question, facts=facts(about)), ANSWER)
         return answer.answer['answer']
+
+    async def _measure_far(self, what: str, here: Point) -> list[Sighting]:
+        """What the model saw but the depth camera could not measure (it reaches 30 m): the ground it stands on gives a rough distance,
+        so the drone flies toward it until it is `APPROACH_M` away, looks again and measures it, and comes back to where it was.
+        When that does not work the user is told what was seen and how far away it is."""
+        seen = []
+        for box, look in self.unmeasured:
+            base = ground_range(look, (box[0] + box[2]) / 2, box[3])
+            seen.append((base[2] if base else math.inf, box, look, base))
+        seen.sort(key=lambda s: s[0])
+        first = seen[0][2]
+        out = []
+        for _, box, look, base in seen[:MOST_FAR]:
+            out += await self._go_and_measure(what, box, look, base)
+        try:
+            await self.pilot.fly(here)
+            await self.drone.aim(AimAt(heading=first.heading, tilt=first.tilt))
+        except SkillError as error:
+            log.info('could not come back after measuring a "%s": %s', what, error)
+        return out
+
+    async def _go_and_measure(self, what, box, look, base) -> list[Sighting]:
+        """Up to `MOST_TRIES` times: fly toward the thing, look again, and measure it if its depth is there now."""
+        for _ in range(MOST_TRIES):
+            if base is None:
+                break
+            north, east, away = base
+            here = (await self.drone.state()).position
+            reach = math.hypot(north - here.north, east - here.east)
+            if reach <= APPROACH_M + 1:
+                break  # near enough already, and still no depth: another look would not change that
+            to = (reach - APPROACH_M) / reach
+            spot = Point(north=here.north + (north - here.north) * to, east=here.east + (east - here.east) * to, up=here.up)
+            half = (box[3] - box[1]) / look.focal_px * away / 2  # about half its height
+            try:
+                await self.pilot.fly(spot)
+                heading, tilt = views.aim_from(spot, Point(north=north, east=east, up=half), 0)
+                await self.drone.aim(AimAt(heading=heading, tilt=max(-90.0, min(45.0, tilt))))
+                found = await Eyes.find(self, what, await self.look())
+            except SkillError as error:
+                log.info('cannot go to a "%s" %.0f m away: %s', what, away, error)
+                break
+            if found:
+                return found
+            if not self.unmeasured:
+                break  # the model does not see it any more
+            box, look = max(self.unmeasured, key=lambda u: u[0][3] - u[0][1])  # the largest of what is still without depth
+            base = ground_range(look, (box[0] + box[2]) / 2, box[3]) or base
+        if base:
+            self.tell_user(f'A {what} was seen about {base[2]:.0f} m away, at about {placed(base[0], base[1])}, but could not be measured.')
+        else:
+            self.tell_user(f'A {what} was seen, but not how far away it is, so it could not be measured.')
+        return []
 
     def _distance(self, thing):
         return self.sightings.best(thing.id)['distance']

@@ -80,6 +80,29 @@ def test_an_airy_crown_before_the_sky_has_a_place():
     assert measure(look(), np.full((H, W), np.nan, np.float32), box) is None
 
 
+def lawn_from(up, tilt):
+    """The depth of level ground seen from `up` metres at `tilt` degrees, and nothing above the horizon."""
+    below = (np.arange(H) + .5 - H / 2) / F
+    down = math.sin(math.radians(tilt)) - below * math.cos(math.radians(tilt))
+    ground = np.where(down < -.02, -up / np.minimum(down, -.02), np.nan)
+    return np.repeat(ground[:, None], W, axis=1).astype(np.float32)
+
+
+@pytest.mark.parametrize('thin, high, across', [(.3, 8, 6), (.1, 3, 2), (.5, 9, 7)])  # a palm, a signpost, a mast with its stays
+def test_a_thin_or_sparse_thing_before_a_lawn_is_measured_where_it_stands_not_where_the_lawn_behind_it_is(thin, high, across):
+    depth = lawn_from(10, -20)
+    where = 20.0
+    base = where * (math.sin(math.radians(-20)) + 10 / where) / math.cos(math.radians(-20))  # metres below the axis, where it stands
+    box = box_at(0, base - high / 2, across, high, where)
+    x1, y1, x2, y2 = box
+    ys, xs = np.mgrid[y1:y2, x1:x2]
+    dx, dy = (xs - W / 2) * where / F, (ys - H / 2) * where / F
+    stands = (np.abs(dx) <= thin / 2) | ((dy < dy.min() + high * .3) & (np.random.default_rng(2).random(dx.shape) < .35))  # the pole and a sparse top
+    depth[y1:y2, x1:x2][stands] = where
+    thing = measure(look(up=10, tilt=-20), depth, box)
+    assert thing['distance'] == pytest.approx(where, abs=1.5) and thing['top_m'] > high / 2
+
+
 def test_the_border_of_the_picture_cuts_things_off_and_the_unknown_has_no_place():
     assert measure(look(), wall(), (0, 100, 200, 300))['cut_off'] and measure(look(), wall(), (900, 500, 1279, 700))['cut_off']
     assert measure(look(), np.full((H, W), np.nan, np.float32), (100, 100, 200, 200)) is None

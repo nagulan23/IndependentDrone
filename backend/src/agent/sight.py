@@ -33,6 +33,20 @@ def to_world(look: Look, x, y, depth):
             look.position.up + depth * math.sin(tilt) - below * math.cos(tilt))
 
 
+def ground_range(look: Look, x, y, ground=0.0):
+    """Where the ray through a pixel meets level ground at height `ground`: (north, east, metres away on the ground), or None when
+    it does not go down. For something that stands on the ground, its base says how far away it is when no depth does."""
+    turn, tilt = math.radians(look.heading), math.radians(look.tilt)
+    right, below = (x - look.width / 2) / look.focal_px, (y - look.height / 2) / look.focal_px
+    level, down = math.cos(tilt) + below * math.sin(tilt), math.sin(tilt) - below * math.cos(tilt)
+    if down > -.02 or look.position.up <= ground:
+        return None
+    reach = (ground - look.position.up) / down
+    ahead, aside = reach * level, reach * right
+    return (look.position.north + ahead * math.cos(turn) - aside * math.sin(turn),
+            look.position.east + ahead * math.sin(turn) + aside * math.cos(turn), math.hypot(ahead, aside))
+
+
 def median(values):
     """The median of what was measured, or None when that is less than a third."""
     known = values[~np.isnan(values)]
@@ -114,7 +128,8 @@ def measure(look: Look, depth, box):
         zs, reach = depth[y1:y2, x1:x2], .6
         if flat:
             stands_out = zs < surface(xs, ys) * .98 - .05
-            if np.mean(stands_out) > .2:  # all that stands on the lawn or before the wall, however long it is
+            # However little of the box it is: a thin trunk, a mast or a sparse crown is a few per cent of its box.
+            if stands_out.sum() >= max(40, .02 * stands_out.size):  # all that stands on the lawn or before the wall, however long it is
                 zs, reach = np.where(stands_out, zs, np.nan), 1.5
                 core = zs
                 covers = True

@@ -45,6 +45,7 @@ class Eyes:
         self.drone, self.model = drone, model
         self.sightings = Sightings()
         self.looks, self.pictures, self.depths = {}, {}, {}  # by photo id
+        self.unmeasured = []  # (box, look) of what the last find saw but has no distance for, such as what is beyond the depth camera
 
     async def look(self) -> Photo:
         look = await self.drone.look()
@@ -55,6 +56,7 @@ class Eyes:
                      width=look.width, height=look.height)
 
     async def find(self, what: str, photo: Photo | None = None) -> list[Sighting]:
+        self.unmeasured = []
         photo = photo or await self.look()
         look, picture = self.looks[photo.id], self.pictures[photo.id]
         if np.asarray(Image.open(BytesIO(picture)).convert('L')).mean() < DARK:
@@ -67,6 +69,7 @@ class Eyes:
             if box[2] - box[0] >= 4 and box[3] - box[1] >= 4:
                 sure[box] = likely
         found = [(box, measure(look, self.depths[photo.id], box), sure[box]) for box in without_repeats(sure)]
+        self.unmeasured = [(box, look) for box, measured, _ in found if not measured]
         return self.sightings.add(what, look, [f for f in found if f[1]])
 
     async def judge(self, question: str, about: Photo | Sighting) -> Verdict:
