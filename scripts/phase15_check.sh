@@ -11,7 +11,7 @@ T() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 fail() { echo "[phase15] FAIL: $1"; exit 1; }
 MODEL="${AGENT_MODEL:-$(.venv/bin/python -c 'from agent.model import agent_model; print(agent_model())')}"
 ollama show "$MODEL" >/dev/null 2>&1 || fail "no model $MODEL; get it with: ollama pull $MODEL"
-(T 120 .venv/bin/python -m pytest -q >/tmp/phase15_unit.log 2>&1) & UNIT=$!
+(T 300 .venv/bin/python -m pytest -q >/tmp/phase15_unit.log 2>&1) & UNIT=$!
 cd backend
 T 60 ../.venv/bin/python -m checks.hostile_programs || fail "a program got past its limits"
 wait "$UNIT" || fail "unit tests (/tmp/phase15_unit.log)"

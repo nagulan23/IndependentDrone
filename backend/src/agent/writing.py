@@ -51,11 +51,7 @@ It cannot follow anything that moves, so it finds the goat, flies over it once a
 take_off(6)
 answer = "I found no goat from here. I could not have followed it either."
 goats = []
-for heading in range(0, 360, 45):
-    aim((heading, -15))
-    goats = find("goat")
-    if goats:
-        break
+goats = look_around("goat")
 if goats:
     goat = max(goats, key=lambda g: g.confidence)
     go_to(Point(north=goat.north, east=goat.east, up=goat.top_m + 4))
@@ -76,11 +72,7 @@ answer = "I found no blue tent from two places."
 tents = []
 for place in [Point(north=0, east=0, up=6), Point(north=20, east=0, up=6)]:
     go_to(place)
-    for heading in range(0, 360, 45):
-        aim((heading, -15))
-        tents = find("blue tent")
-        if tents:
-            break
+    tents = look_around("blue tent")
     if tents:
         break
 if tents:
@@ -97,15 +89,12 @@ It finds the scarecrow and takes a photo from 4 m away. It stays there and asks 
 take_off(5)
 answer = "I found no scarecrow from here."
 photo = None
-for heading in range(0, 360, 45):
-    aim((heading, -10))
-    scarecrows = find("scarecrow")
-    if scarecrows:
-        scarecrow = max(scarecrows, key=lambda s: s.confidence)
-        view_from(scarecrow, 4, 0, scarecrow.up + 1)
-        photo = look()
-        answer = "I took a photo of the scarecrow from 4 m away."
-        break
+scarecrows = look_around("scarecrow", -10)
+if scarecrows:
+    scarecrow = max(scarecrows, key=lambda s: s.confidence)
+    view_from(scarecrow, 4, 0, scarecrow.up + 1)
+    photo = look()
+    answer = "I took a photo of the scarecrow from 4 m away."
 reply = ask_user(answer + " Shall I come back?", ["Come back", "Stay here"])
 if reply.choice != "Stay here":
     go_to(Point(north=0, east=0, up=5))
@@ -120,11 +109,7 @@ It finds the water tank and lands 3 m beside it. It ends landed there, without a
 take_off(8)
 answer = "I found no water tank, so I landed at the start."
 tanks = []
-for heading in range(0, 360, 45):
-    aim((heading, -15))
-    tanks = find("water tank")
-    if tanks:
-        break
+tanks = look_around("water tank")
 if tanks:
     tank = max(tanks, key=lambda t: t.confidence)
     go_to(Point(north=tank.north, east=tank.east + tank.size_m / 2 + 3, up=tank.top_m + 3))
@@ -139,9 +124,7 @@ It turns all the way round, counts the haystacks and goes over the tallest. It s
 ```python
 take_off(8)
 answer = "I found no haystacks from here."
-for heading in range(0, 360, 45):
-    aim((heading, -15))
-    find("haystack")
+look_around("haystack")
 stacks = known("haystack")
 if stacks:
     tallest = max(stacks, key=lambda s: s.height_m)
@@ -162,11 +145,7 @@ take_off(10)
 answer, missed = "I could not find the paddock from here.", []
 rakes = []
 paddocks = []
-for heading in range(0, 360, 45):
-    aim((heading, -30))
-    paddocks = find("paddock")
-    if paddocks:
-        break
+paddocks = look_around("paddock", -30)
 if paddocks:
     paddock = max(paddocks, key=lambda p: p.size_m)
     answer = "I found the paddock, but no rake in it."
@@ -195,11 +174,7 @@ It turns round to find the gate, judges it and goes over it. It stays there and 
 take_off(4)
 answer, missed = "I could not find a garden gate from here.", ["anything hidden from the start"]
 gates = []
-for heading in range(0, 360, 45):
-    aim((heading, -10))
-    gates = find("garden gate")
-    if gates:
-        break
+gates = look_around("garden gate", -10)
 if gates:
     gate = max(gates, key=lambda g: g.confidence)
     verdict = judge("Is this gate closed?", gate)
@@ -237,11 +212,7 @@ answer, missed = "I found no beehive from three places.", ["anything hidden from
 hives = []
 for place in [Point(north=0, east=0, up=6), Point(north=20, east=0, up=6), Point(north=-20, east=0, up=6)]:
     go_to(place)
-    for heading in range(0, 360, 45):
-        aim((heading, -20))
-        hives = find("beehive")
-        if hives:
-            break
+    hives = look_around("beehive", -20)
     if hives:
         break
 if hives:
@@ -261,9 +232,7 @@ It turns all the way round, and if there are several umbrellas it asks which one
 ```python
 take_off(6)
 answer = "I found no umbrella from here."
-for heading in range(0, 360, 45):
-    aim((heading, -20))
-    find("umbrella")
+look_around("umbrella", -20)
 umbrellas = known("umbrella")
 if umbrellas:
     umbrella = max(umbrellas, key=lambda u: u.confidence)
@@ -288,11 +257,7 @@ take_off(5)
 answer, missed = "I could not find a stable from here.", ["anything hidden from the start"]
 holes = []
 stables = []
-for heading in range(0, 360, 45):
-    aim((heading, -10))
-    stables = find("stable")
-    if stables:
-        break
+stables = look_around("stable", -10)
 if stables:
     stable = max(stables, key=lambda s: s.size_m)
     answer, missed = "I saw no hole in the stable from any side.", []
@@ -406,7 +371,7 @@ Rules:
 - The skills and types below are already loaded: never define or import them. Besides them there is only plain Python and math.
 - Places are metres north and east of the start; south and west are negative: 15 m west at 4 m height is Point(north=0, east=-15, up=4).
 - You do not know what is there: the program must work whether find() gives none, one or several.
-- find() sees only what the camera is aimed at, so plan where to look. Some ways: turn round on the spot, look from several places or heights, sweep() an area, ring() round a thing. A place given in metres is not something to find(): copy the user's distances and directions into rectangle() and sweep that. A place given by name, such as a yard, has to be found before area() can outline it. known() has only what find() found before.
+- find() sees only what the camera is aimed at, so plan where to look. Some ways: look_around(what) turns all the way round on the spot and gives everything it finds, look from several places or heights, sweep() an area, ring() round a thing. A place given in metres is not something to find(): copy the user's distances and directions into rectangle() and sweep that. A place given by name, such as a yard, has to be found before area() can outline it. known() has only what find() found before.
 - find() and known() return a list: take one thing from it, as the examples do with max(), before using its fields, and give that one a name of its own. Its place, size and height are already measured: take them from its fields. judge() is only for yes-or-no questions about how something looks, such as open or closed.
 - To be over a thing, go_to its north and east, higher than its top_m. view_from() stays beside it.
 - Keep the program to 35 lines at most. Put what was not found into the answer instead of writing a branch for each thing that might be missing, and write the ending (ask_user() and the way home) once, after all the ifs, not again in each branch.

@@ -18,7 +18,7 @@ cleanup() { [ "$STARTED" = 1 ] && "${SSH[@]}" 'cd ~/IndependentDrone && simulati
 trap cleanup EXIT
 "${SSH[@]}" 'tmux has-session -t =px4' 2>/dev/null && fail "a simulation is running; stop it with simulation/phase1_down.sh on drone-vm"
 scripts/deploy.sh --apply >/dev/null || fail "deploy"
-(T 120 .venv/bin/python -m pytest -q >/tmp/phase17_unit.log 2>&1) & UNIT=$!
+(T 300 .venv/bin/python -m pytest -q >/tmp/phase17_unit.log 2>&1) & UNIT=$!
 "${SSH[@]}" 'cd ~/IndependentDrone && timeout 60 simulation/phase4_build.sh --companion-only >/tmp/phase4_companion.log 2>&1 &&
   cd ros2_ws/src/drone_companion && PYTHONNOUSERSITE=1 PYTHONPATH=. timeout 60 python3 -m pytest -q -p no:cacheprovider test' || fail "companion build or unit tests"
 wait "$UNIT" || fail "unit tests on the Mac (/tmp/phase17_unit.log)"

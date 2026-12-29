@@ -103,3 +103,23 @@ async def test_sizes_that_differ_a_lot_are_said_to_the_user():
     await runtime.find('red toy car')
     assert len(await runtime.known('red toy car')) == 2
     assert any('across' in t and 'differ' in t for t in told)
+
+
+async def test_known_stops_looking_again_when_its_time_is_up_and_leaves_the_rest_for_the_next_call(monkeypatch):
+    north, east = box(15, 0, 1.5, 2.5, 1.2), box(0, 15, 2.5, 1.5, 1.2)
+    drone, runtime, model, told = flying(north, east)
+    await runtime.look_around('thing')
+    monkeypatch.setattr('agent.runtime.LOOK_AGAIN_S', 0)
+    before = drone.photos
+    assert len(await runtime.known('thing')) == 2 and drone.photos == before and not runtime.checked
+    monkeypatch.setattr('agent.runtime.LOOK_AGAIN_S', 1000)
+    assert len(await runtime.known('thing')) == 2 and runtime.checked and drone.photos > before
+
+
+async def test_looking_all_round_finds_what_is_in_every_direction_and_each_thing_once():
+    north, east, south = box(15, 0, 1.5, 2.5, 1.2), box(0, 15, 2.5, 1.5, 1.2), box(-15, 0, 1.5, 2.5, 1.2)
+    drone, runtime, model, told = flying(north, east, south, world=(box(0, -15, 1.5, 2.5, 1.2),))
+    found = await runtime.look_around('thing')
+    assert sorted((round(s.north), round(s.east)) for s in found) == [(-15, 0), (0, 15), (15, 0)]
+    assert drone.photos >= 8 and len({s.id for s in found}) == 3
+    assert await flying()[1].look_around('thing') == []

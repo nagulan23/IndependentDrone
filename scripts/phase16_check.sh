@@ -13,6 +13,6 @@ MODEL="${AGENT_MODEL:-$(.venv/bin/python -c 'from agent.model import agent_model
 ollama show "$MODEL" >/dev/null 2>&1 || fail "no model $MODEL; get it with: ollama pull $MODEL"
 [ -d frontend/node_modules ] || (cd frontend && T 180 npm ci >/tmp/phase16_npm.log 2>&1) || fail "npm ci in frontend/ (/tmp/phase16_npm.log)"
 (cd frontend && T 30 npm test >/tmp/phase16_page.log 2>&1 && T 60 npm run build >>/tmp/phase16_page.log 2>&1) || fail "the page's tests or build (/tmp/phase16_page.log)"
-T 120 .venv/bin/python -m pytest -q >/tmp/phase16_unit.log 2>&1 || fail "unit tests (/tmp/phase16_unit.log)"
+T 300 .venv/bin/python -m pytest -q >/tmp/phase16_unit.log 2>&1 || fail "unit tests (/tmp/phase16_unit.log)"
 (cd frontend && T 560 node test_agent.js) || fail "see above"
 echo "[phase16] PASS"

@@ -206,9 +206,10 @@ async def test_known_with_words_nothing_was_looked_for_by_is_refused(sandbox):
     async def wrong(program):
         return ' '.join(problems(await rehearse(sandbox, program, Limits(geofence=FENCE))))
     early = await wrong('take_off(6)\nkites = known("kite")\n' + end)
-    assert 'always empty before' in early and 'for heading in range(0, 360, 45)' in early
+    assert 'always empty before' in early and 'look_around(' in early
     assert 'known("blue kite")' in await wrong(look + 'kites = known("kite")\n' + end)
     assert 'known(' not in await wrong(look + 'kites = known("blue kite")\n' + end)
+    assert 'known(' not in await wrong('take_off(6)\nkites = look_around("blue kite")\nkites = known("blue kite")\n' + end)
 
 
 async def test_flying_on_after_landing_is_explained(sandbox):

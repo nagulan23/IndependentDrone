@@ -4,8 +4,16 @@ import math
 from agent.runtime import Runtime
 from agent.views import around
 from box_world import box, BoxModel, BoxWorld
+from agent.sandbox import Sandbox
 from contracts.agent import AimAt, Lost, Point
+from contracts.fakes import FakeSkills
 import pytest
+
+@pytest.fixture
+async def sandbox():
+    async with Sandbox() as box_:
+        yield box_
+
 
 CAR = box(20, 0, 1.5, 2.5, 1.2)
 
@@ -83,3 +91,25 @@ async def test_the_distance_between_two_places_or_things_is_along_the_ground():
     assert await runtime.distance(here, there) == pytest.approx(5)  # heights do not count
     assert await runtime.distance(car, here) == pytest.approx(math.hypot(car.north, car.east), abs=.01)
     assert await runtime.distance(there, car) == await runtime.distance(car, there)
+
+
+async def test_a_program_looks_all_round_in_one_line(sandbox):
+    result = await sandbox.run('seen = look_around("thing")\ndone(f"{len(seen)} seen", seen, [])\n', FakeSkills(things=(Point(north=9, east=1, up=1),)))
+    assert result.event.kind == 'done' and result.event.note == '1 seen'
+
+
+async def test_the_distance_of_a_thing_to_itself_is_a_mistake_of_the_program():
+    drone, runtime = flying(CAR, wanted=[CAR])
+    car, = await runtime.find('car')
+    with pytest.raises(ValueError, match='the same thing'):
+        await runtime.distance(car, car)
+
+
+async def test_a_program_that_measures_a_thing_against_itself_is_refused_in_rehearsal(sandbox):
+    from agent.rehearsal import problems, rehearse
+    from contracts.agent import Limits
+    from contracts.fakes import FENCE
+    program = ('take_off(5)\nthings = look_around("thing")\none = max(things, key=lambda t: t.confidence)\n'
+               'two = one\nanswer = f"{distance(one, two):.1f} m"\nreply = ask_user(answer, ["Come back", "Stay here"])\n'
+               'go_to(Point(north=0, east=0, up=5))\nland()\ndone(answer, [], [])\n')
+    assert any('the same thing' in p for p in problems(await rehearse(sandbox, program, Limits(geofence=FENCE))))

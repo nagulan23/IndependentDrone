@@ -5,6 +5,7 @@ here decides where to look from, and notices when a thing is no longer where it 
 """
 import logging
 import math
+import time
 from collections.abc import Awaitable, Callable
 
 from contracts.agent import (
@@ -28,6 +29,7 @@ FARTHER, FARTHEST_M = 1.7, 15.0  # how much farther each time, and the most
 CHECK_EVERY_M = 5.0     # flown towards a thing between two looks at whether it is still there
 SAME_PLACE_M = 1.5      # a thing found this near to where it was is the same, and still there
 MOVED_M = 4.0           # up to here it has moved a little, and the view is moved with it
+LOOK_AGAIN_S = 150.0    # known() looks again for this long in one call, and goes on with the rest in the next: a skill call may take 240 s
 SIDES = 3               # what was found is looked at again from this many sides before known() gives it to a program
 SIDE_BACK_M, SIDE_ABOVE_M = 4.0, 3.0  # from it, and above its top
 APPROACH_M, MOST_TRIES, MOST_FAR = 20.0, 3, 2  # a thing too far to measure is gone to until it is this near; tries for each, and things
@@ -72,6 +74,14 @@ class Runtime(Eyes):
                 return [self.sightings.things[s.id] for s in found]
         return found
 
+    async def look_around(self, what: str, tilt: float = -15) -> list[Sighting]:
+        """The eight directions of the compass, a photo in each; what each shows is found and merged with the rest. known(what) then looks at it again."""
+        found = {}
+        for heading in range(0, 360, 45):
+            await self.aim((heading, tilt))
+            found.update({s.id: s for s in await self.find(what)})
+        return [self.sightings.things.get(id, s) for id, s in found.items()]
+
     async def known(self, what: str | None = None) -> list[Sighting]:
         """With a description, what was found of it and not yet looked at again is looked at from three sides first, and what
         most sides show to be something else is forgotten and the user told. That takes flying: known() is for after the search."""
@@ -81,7 +91,10 @@ class Runtime(Eyes):
 
     async def _look_again(self, what: str):
         new = [s for s in super().known(what) if s.id not in self.checked]
+        until = time.monotonic() + LOOK_AGAIN_S
         for thing in new:
+            if time.monotonic() >= until:
+                break
             await self._check(thing, what)
         kept = super().known(what)
         sizes = sorted(s.size_m for s in kept)
@@ -325,6 +338,8 @@ class Runtime(Eyes):
         return views.ring(target, max(distance, target.size_m / 2 + BESIDE_M), heights, count)
 
     async def distance(self, a: Point | Sighting, b: Point | Sighting) -> float:
+        if isinstance(a, Sighting) and isinstance(b, Sighting) and a.id == b.id:
+            raise ValueError('that is the same thing twice; measure between two different things, each one taken from its own list')
         return math.hypot(a.north - b.north, a.east - b.east)
 
     async def state(self) -> State:

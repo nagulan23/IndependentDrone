@@ -97,6 +97,14 @@ class Rehearsal(FakeSkills):
             self.asked_known.append(what)
         return super().known(what)
 
+    def look_around(self, what: str, tilt: float = -15) -> list[Sighting]:
+        self._called('look_around')
+        found = []
+        for heading in range(0, 360, 45):
+            self.aim((heading, tilt))
+            found = self.find(what)
+        return found
+
     def judge(self, question: str, about: Photo | Sighting) -> Verdict:
         views.yes_or_no(question)
         return super().judge(question, about)
@@ -155,8 +163,8 @@ def problems(rehearsals) -> list[str]:
                                  '; in the loop over the views, call go_to(view.point, view.aim) before find()'
                                  if any(call.skill in ('sweep', 'ring') for call in result.calls) else ''), case)
         if drone.asked_too_early is not None and not drone.searched:
-            found.setdefault(f'known("{drone.asked_too_early}") is always empty before a find(): turn round and look for it first, with '
-                             f'`for heading in range(0, 360, 45):`, in it aim((heading, -20)) and find("{drone.asked_too_early}"), and call known() after the loop', case)
+            found.setdefault(f'known("{drone.asked_too_early}") is always empty before a find(): look for it first, with '
+                             f'`look_around("{drone.asked_too_early}")`, and call known() after it', case)
         elif other := next((what for what in drone.asked_known if what not in looked_for), None):
             found.setdefault(f'known("{other}") is always empty, because find() never looked for "{other}"; use the same words in both: '
                              + ' or '.join(f'known("{what}")' for what in sorted(looked_for)), case)

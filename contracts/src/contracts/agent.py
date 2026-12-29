@@ -185,6 +185,10 @@ class Skills(Protocol):
     def find(self, what: str, photo: Optional[Photo] = None) -> list[Sighting]:
         """Everything of that description in the photo, or in a new one taken from here; often empty."""
 
+    def look_around(self, what: str, tilt: float = -15) -> list[Sighting]:
+        """Turn all the way round on the spot, looking in eight directions, and give everything of that description found, each thing
+        once. `tilt` is how far below the horizon the camera looks. Call known(what) after it to have what was found looked at again from several sides."""
+
     def judge(self, question: str, about: Union[Photo, Sighting]) -> Verdict:
         """Look closely at a photo or a sighting to answer one yes-or-no question about how it looks."""
 

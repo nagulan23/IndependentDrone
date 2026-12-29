@@ -213,6 +213,10 @@ class FakeSkills:
         self.seen += [s for s in found if (s.id, s.label) not in {(k.id, k.label) for k in self.seen}]
         return found
 
+    def look_around(self, what: str, tilt: float = -15) -> list[Sighting]:
+        self._called('look_around')
+        return self.find(what)
+
     def judge(self, question: str, about: Union[Photo, Sighting]) -> Verdict:
         self._called('judge')
         return Verdict(answer='yes' if self.things else 'no', reason='rehearsal')
@@ -244,6 +248,8 @@ class FakeSkills:
 
     def distance(self, a: Union[Point, Sighting], b: Union[Point, Sighting]) -> float:
         self._called('distance')
+        if isinstance(a, Sighting) and isinstance(b, Sighting) and a.id == b.id:
+            raise ValueError('that is the same thing twice; measure between two different things, each one taken from its own list')
         return math.hypot(a.north - b.north, a.east - b.east)
 
     def state(self) -> State:

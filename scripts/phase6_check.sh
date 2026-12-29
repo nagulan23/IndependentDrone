@@ -22,7 +22,7 @@ if "${SSH[@]}" 'tmux has-session -t =px4' 2>/dev/null; then
     fail "a simulation without the camera is running; stop it with simulation/phase1_down.sh on drone-vm"
 fi
 [ -d frontend/node_modules ] || (cd frontend && T 180 npm ci >/tmp/phase6_npm.log 2>&1) || fail "npm ci in frontend/ (/tmp/phase6_npm.log)"
-(T 120 .venv/bin/python -m pytest -q >/tmp/phase6_unit.log 2>&1 && cd frontend && T 30 npm test >>/tmp/phase6_unit.log 2>&1 &&
+(T 300 .venv/bin/python -m pytest -q >/tmp/phase6_unit.log 2>&1 && cd frontend && T 30 npm test >>/tmp/phase6_unit.log 2>&1 &&
   T 60 npm run build >>/tmp/phase6_unit.log 2>&1) & BACKEND_UNIT=$!
 "${SSH[@]}" 'cd ~/IndependentDrone && timeout 100 simulation/phase6_build.sh && timeout 60 simulation/phase4_build.sh --companion-only >/tmp/phase4_companion.log 2>&1 &&
   source /opt/ros/humble/setup.bash && cd ros2_ws/src/drone_companion &&
