@@ -2318,16 +2318,9 @@
      "type": "number"
     },
     "height_m": {
-     "anyOf": [
-      {
-       "type": "number"
-      },
-      {
-       "type": "null"
-      }
-     ],
-     "default": null,
-     "title": "Height M"
+     "default": -1,
+     "title": "Height M",
+     "type": "number"
     },
     "id": {
      "title": "Id",

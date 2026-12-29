@@ -237,6 +237,7 @@ area(target: Sighting | Area) -> Area
 rectangle(north_south: str, east_west: str) -> Area   # the user's words: rectangle("30 to 10 m south", "5 m west to 12 m east")
 sweep(area: Area | Sighting, object_size: float, height: float | None = None) -> list[View]
 ring(target: Sighting, distance: float, heights: list[float], count: int) -> list[View]
+distance(a: Point | Sighting, b: Point | Sighting) -> float   # along the ground, heights ignored
 known(what: str | None = None) -> list[Sighting]
 state() -> State
 tell_user(text: str) -> None

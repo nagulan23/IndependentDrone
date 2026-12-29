@@ -324,6 +324,9 @@ class Runtime(Eyes):
             target = await self._whole(target)
         return views.ring(target, max(distance, target.size_m / 2 + BESIDE_M), heights, count)
 
+    async def distance(self, a: Point | Sighting, b: Point | Sighting) -> float:
+        return math.hypot(a.north - b.north, a.east - b.east)
+
     async def state(self) -> State:
         return await self.drone.state()
 

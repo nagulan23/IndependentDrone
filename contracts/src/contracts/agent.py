@@ -63,7 +63,7 @@ class Sighting(Message):
     up: float
     size_m: float
     top_m: float  # the level of its top above the start
-    height_m: Optional[float] = None  # how tall it stands: above the ground at its foot; `top_m` when that ground was not seen
+    height_m: float = -1  # how tall it stands: above the ground at its foot; `top_m` when that ground was not seen (-1 asks for that)
     photo: str  # the id of the photo it was seen in
     recess_m: Optional[float] = None  # how much further away its middle is than its edge
     cut_off: bool = False  # its box touches the edge of the picture
@@ -71,8 +71,8 @@ class Sighting(Message):
 
     @model_validator(mode='after')
     def _height_is_known(self):
-        if self.height_m is None:
-            self.height_m = self.top_m
+        if self.height_m < 0:
+            self.height_m = max(self.top_m, 0.0)
         return self
 
 
@@ -203,6 +203,9 @@ class Skills(Protocol):
 
     def known(self, what: Optional[str] = None) -> list[Sighting]:
         """Everything found so far in this mission, each thing once."""
+
+    def distance(self, a: Union[Point, Sighting], b: Union[Point, Sighting]) -> float:
+        """The distance in metres along the ground between two places or things, ignoring their heights. Use it, do not work it out."""
 
     def state(self) -> State:
         """Battery, minutes left, whether it is flying, and where the drone is."""

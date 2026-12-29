@@ -225,3 +225,15 @@ async def test_an_error_after_the_last_line_and_views_taken_for_things_are_told(
         assert await sandbox.check('take_off(5)\nif known("a"):\n')
         wrong = await sandbox.check('best = max(sweep(rectangle("1 m south to 5 m north", "1 m west to 5 m east"), 1.0), key=lambda v: v.confidence)\ndone("x", [], [])')
         assert 'give views to fly to' in wrong[0]
+
+
+async def test_a_program_asks_for_the_distance_instead_of_working_it_out(sandbox):
+    drone = FakeSkills()
+    result = await sandbox.run('d = distance(Point(north=0, east=0, up=5), Point(north=3, east=4, up=0))\ndone(f"{d:.1f} m", [], [])\n', drone)
+    assert result.event.kind == 'done' and result.event.note == '5.0 m'
+
+
+async def test_heights_can_be_compared_because_a_height_is_always_a_number(sandbox):
+    program = ('things = find("tree")\ntaller = max(things, key=lambda t: t.height_m)\n'
+               'if len(things) > 1 and things[0].height_m > things[1].height_m:\n    taller = things[0]\ndone("x", taller, [])\n')
+    assert await sandbox.check(program) == []

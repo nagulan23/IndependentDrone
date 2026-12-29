@@ -7,7 +7,7 @@ from agent.rehearsal import problems, Rehearsal, rehearse
 from agent.runtime import Runtime
 from agent.sandbox import Sandbox
 from agent.views import aim_from, outline, rectangle, sweep
-from agent.writing import BLOCK, EXAMPLES, examples_for, first_summary, in_metres, next_summary, read_answer, write_program
+from agent.writing import BLOCK, EXAMPLES, examples_for, RULES, first_summary, in_metres, next_summary, read_answer, write_program
 from box_world import BoxWorld
 from contracts.agent import Blocked, Decision, Heading, LimitReached, Limits, Point, Reply, Sighting, Skills, State, Tilt
 from contracts.fakes import FakeModel, FENCE
@@ -309,6 +309,28 @@ async def test_a_question_only_when_something_is_found_goes_back(sandbox):
     program = ('take_off(5)\ncars = find("car")\nif cars:\n    if ask_user("Back?", ["Come back", "Stay here"]).choice != "Stay here":\n'
                '        land()\ndone("x", cars, [])\n')
     assert 'after the if and else' in problems(await rehearse(sandbox, program, AIR.limits, GROUND))[0]
+
+
+def test_a_second_try_has_room_for_the_last_program_so_it_is_shown_fewer_examples():
+    first = first_summary('Find the cat', GROUND)
+    again = f'{first}\n\nYour last program:\n```python\ntake_off(6)\n```\n\nIt cannot be flown:\n- line 1: wrong'
+    count = lambda summary: len(re.findall('^Request: ', examples_for(summary), re.M))
+    assert count(first) == 3 and count(again) == 2
+
+
+async def test_a_warning_of_the_type_checker_is_no_reason_to_refuse_a_program(sandbox):
+    assert await sandbox.check('p = None\nif p:\n    done("a", [], [])\ndone("x", [], [])\n') == []
+    assert await sandbox.check('p = None\nif p:\n    done("a", [], [])\ndone(3, [], [])\n')  # a real error beside it still is
+
+
+def test_the_rules_ask_for_a_short_program_with_one_ending():
+    assert '35 lines' in RULES and 'once, after all the ifs' in RULES
+
+
+async def test_a_list_wrapped_again_is_told_to_take_the_one_out_of_it(sandbox):
+    program = 'take_off(5)\nman = find("man")\nman = max([man], key=lambda t: t.confidence)\ndone("x", man, [])\n'
+    problems = await sandbox.check(program)
+    assert problems and 'max(man, key' in problems[0] and 'not max([man]' in problems[0]
 
 
 def test_the_examples_fit_a_drone_in_the_air_and_the_ending_asked_for():

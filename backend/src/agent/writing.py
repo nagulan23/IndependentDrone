@@ -346,6 +346,7 @@ OWN = re.compile(r'\b(my|our)\b(?=.*\b(find|where|look|search|spot|see|locate|lo
 FLYING = 'already flying'
 KNOWN_WORDS = re.compile(r'\b(other|another|again|first|second|third|last|next|nearest|farthest) (one|car|thing)\b|\bthat one\b|\bthem\b|^(go to|fly to|check|look at) it\b', re.I)
 FOUND_BEFORE = 'Found before, and still in known():'
+LAST_PROGRAM = 'Your last program:'  # a second try carries the refused program, which needs the room of an example
 GROUND = 'The drone is on the ground at its start.'
 HOME = re.compile(r'^(?!.*(not|n.t|without) land).*((come|fly|get|go|bring \w+|head) (back|home)|return|back (to|at) the start|land (back )?(at|on) (the|its|your) (start|pad)|land (afterwards|after that))', re.I)
 ASKING = re.compile(r'^reply = ask_user\(.*\nif reply\.choice != "Stay here":\n    (go_to\(.*\))\n    land\(\)$', re.M)
@@ -385,6 +386,8 @@ def examples_for(summary: str) -> str:
         order = [MINE, IN_PLACE if IN_PLACE in fitting else COUNT]
     order = [i for i in order if i != MINE or OWN.search(asked)][:SHOWN]
     shown = [fitted(EXAMPLES[i][1], asked, flying) for i in reversed(order)]
+    if LAST_PROGRAM in summary:
+        shown = shown[-2:]
     if FOUND_BEFORE in summary:  # a longer request, so one example less: the context is full
         shown = [shown[-1], fitted(KNOWN_EXAMPLE, asked, flying)] if speaks_of_known(asked, re.findall(r'^- known\("(.+?)"\)', summary, re.M)) else shown[-2:]
     return '\n\n'.join(shown)
@@ -406,6 +409,7 @@ Rules:
 - find() sees only what the camera is aimed at, so plan where to look. Some ways: turn round on the spot, look from several places or heights, sweep() an area, ring() round a thing. A place given in metres is not something to find(): copy the user's distances and directions into rectangle() and sweep that. A place given by name, such as a yard, has to be found before area() can outline it. known() has only what find() found before.
 - find() and known() return a list: take one thing from it, as the examples do with max(), before using its fields, and give that one a name of its own. Its place, size and height are already measured: take them from its fields. judge() is only for yes-or-no questions about how something looks, such as open or closed.
 - To be over a thing, go_to its north and east, higher than its top_m. view_from() stays beside it.
+- Keep the program to 35 lines at most. Put what was not found into the answer instead of writing a branch for each thing that might be missing, and write the ending (ask_user() and the way home) once, after all the ifs, not again in each branch.
 - done(answer, evidence, not_checked) ends the program at once, so write it only once, as the last line, after the flight has ended. Put the answer together before it: first the answer for when nothing is found, changed when something is. The answer is a full sentence to the user with what was measured or seen, or that nothing was found.
 - Do only what was asked. If the request is no job for a drone with a camera, the program is only done() with a sentence that says so: no take_off(), no ask_user(), nothing else offered. You cannot follow moving things, touch or carry anything, fly indoors, or tell the weather. For the rest, fly the part you can and say what you could not. Never say that you did or saw something the program has not done.
 
@@ -582,7 +586,7 @@ async def write_program(model: ModelClient, sandbox: Sandbox, summary: str, stat
         if not wrong:
             written.decision, written.rehearsals = decision, rehearsals
             return written
-        before = f'\n\nYour last program:\n```python\n{decision.program}```' if decision else ''
+        before = f'\n\n{LAST_PROGRAM}\n```python\n{decision.program}```' if decision else ''
         asked = (f'{summary}{before}\n\nIt cannot be flown:\n' + '\n'.join(f'- {w}' for w in wrong[:6])
                  + f'\n\nWrite the whole program again with this put right. {summary.splitlines()[0]}')
     return written

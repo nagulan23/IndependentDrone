@@ -71,8 +71,12 @@ class Sandbox:
                 found = re.findall(r'^\S+?:(\d+):\d+: error\[\S+?\] (.*)$', error.display(), re.M)
                 problems = {}
                 for n, what in found:  # one for each line is enough
-                    problems.setdefault(n, f'line {n}, `{"".join(lines[int(n) - 1:int(n)]).strip()}`: {advised(what)}')  # it can name the line after the last
-                return list(problems.values()) or [error.display().strip()]
+                    problems.setdefault(n, f'line {n}, `{"".join(lines[int(n) - 1:int(n)]).strip()}`: {advised(what, lines[int(n) - 1:int(n)])}')  # it can name the line after the last
+                shown = error.display().strip()
+                if problems:
+                    return list(problems.values())
+                # Warnings, such as a name that the checker takes for None, do not stop a program that can run.
+                return [] if all('warning[' in line for line in shown.splitlines() if line.strip()) else [shown]
             except MontySyntaxError as error:
                 return [error.display().strip()]
             except MontyError:
@@ -162,8 +166,11 @@ class Sandbox:
             raise Lost(f'{skill.__name__} took longer than {seconds:g} s') from None
 
 
-def advised(problem):
-    """A type error, with what to do about the one that a small model makes most and does not understand."""
+def advised(problem, line=()):
+    """A type error, with what to do about the one that a small model makes most and does not understand. `line` is the line it is on."""
+    if wrapped := re.search(r'max\(\[(\w+)\]', ''.join(line)):
+        return (f'`{wrapped[1]}` already holds a list, so max([{wrapped[1]}], ...) is a list of one list. Take the one from it: '
+                f'max({wrapped[1]}, key=lambda t: t.confidence), not max([{wrapped[1]}], ...)')
     if re.search(r'is not defined on `(list\[Sighting\]|None)', problem):
         return ('this name can still hold a whole list, or None; put the one you take under a new name, right after `if things:`, '
                 'and use that: one = max(things, key=lambda t: t.confidence)')

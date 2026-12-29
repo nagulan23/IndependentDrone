@@ -242,6 +242,10 @@ class FakeSkills:
         self._called('known')
         return [s for s in self.seen if what is None or s.label == what]
 
+    def distance(self, a: Union[Point, Sighting], b: Union[Point, Sighting]) -> float:
+        self._called('distance')
+        return math.hypot(a.north - b.north, a.east - b.east)
+
     def state(self) -> State:
         self._called('state')
         return State(battery_percent=80, minutes_left=12, flying=self.flying, position=self.position, limits=Limits(geofence=FENCE))

@@ -4,7 +4,7 @@ import math
 from agent.runtime import Runtime
 from agent.views import around
 from box_world import box, BoxModel, BoxWorld
-from contracts.agent import AimAt, Lost
+from contracts.agent import AimAt, Lost, Point
 import pytest
 
 CAR = box(20, 0, 1.5, 2.5, 1.2)
@@ -74,3 +74,12 @@ async def test_nothing_is_photographed_again_when_it_fits():
     await runtime.drone.aim(AimAt(heading=0, tilt=-15))
     await runtime.find('car')
     assert drone.photos == 1
+
+
+async def test_the_distance_between_two_places_or_things_is_along_the_ground():
+    drone, runtime = flying(CAR, box(32, 0, 1.5, 2.5, 1.2), wanted=[CAR])
+    car, = await runtime.find('car')
+    here, there = Point(north=0, east=0, up=9), Point(north=3, east=4, up=0)
+    assert await runtime.distance(here, there) == pytest.approx(5)  # heights do not count
+    assert await runtime.distance(car, here) == pytest.approx(math.hypot(car.north, car.east), abs=.01)
+    assert await runtime.distance(there, car) == await runtime.distance(car, there)
