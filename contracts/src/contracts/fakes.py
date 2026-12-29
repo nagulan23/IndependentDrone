@@ -118,8 +118,8 @@ class FakeDroneService:
 class FakeModel:
     """Gives recorded answers in order, and keeps what it was asked."""
 
-    def __init__(self, decisions: tuple = (), sights: tuple = (), reports: tuple = ()):
-        self.answers = {'decide': list(decisions), 'see': list(sights), 'write': list(reports)}
+    def __init__(self, decisions: tuple = (), sights: tuple = (), reports: tuple = (), choices: tuple = ()):
+        self.answers = {'decide': list(decisions), 'see': list(sights), 'write': list(reports), 'choose': list(choices)}
         self.asked: list = []
 
     def _next(self, call, question):
@@ -136,6 +136,9 @@ class FakeModel:
 
     async def write(self, record: str) -> str:
         return self._next('write', record)
+
+    async def choose(self, question: str, options: list, text: str) -> Union[int, str]:
+        return self._next('choose', text)
 
 
 class ProgramEnded(BaseException):

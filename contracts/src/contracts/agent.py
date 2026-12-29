@@ -217,8 +217,12 @@ class Skills(Protocol):
 # --- Events and messages to the user ----------------------------------------------------------
 
 EventKind = Literal['found', 'not_found', 'blocked', 'battery_low', 'battery_return', 'surprise', 'user_message',
-                    'limit_used', 'checkpoint', 'done', 'error']
+                    'limit_used', 'checkpoint', 'done', 'error',
+                    'told', 'asked', 'answered']  # the last three only for the mission's log, not reasons to plan again
 AgentState = Literal['planning', 'rehearsing', 'flying', 'asking', 'redeciding', 'reporting', 'done', 'failed', 'stopped']
+
+# The last two are for requests that ask for no answer, such as "climb to 8 m".
+ReportAnswer = Literal['yes', 'no', 'found', 'not found', 'partly', 'could not tell', 'done', 'not done']
 
 
 class Event(Message):
@@ -266,15 +270,34 @@ class UserReply(Message):
     text: str
 
 
+class Picture(Message):
+    label: str
+    image: str  # a path on the gateway
+
+
 class AgentMission(Message):
-    """The body of AGENT_UPDATE."""
+    """The body of AGENT_UPDATE. `request` is the latest: a new command given during the mission replaces it."""
     id: int
     request: str
     state: AgentState
     description: str = ''
+    doing: str = ''  # what the drone is at now, in words
     programs: list[ProgramRun] = []
     events: list[Event] = []
-    report: Optional[str] = None
+    report: Optional[str] = None  # its first line is a ReportAnswer
+    pictures: list[Picture] = []  # what shows the report's answer
+    started_at: int = 0  # ms since 1970
+    ended_at: Optional[int] = None
+
+
+class MissionReport(Message):
+    """GET /api/agent/missions/<id>/report."""
+    id: int
+    request: str
+    state: AgentState
+    answer: ReportAnswer
+    text: str
+    pictures: list[Picture] = []
 
 
 class Option(Message):
@@ -331,6 +354,8 @@ class ModelClient(Protocol):
     async def decide(self, summary: str, attempt: int = 0) -> Decision: ...  # attempt: how many were refused before
     async def see(self, image: bytes, question: str, schema: dict[str, Any]) -> Seen: ...
     async def write(self, record: str) -> str: ...
+    async def choose(self, question: str, options: list[str], text: str) -> Union[int, Literal['new', 'unclear']]: ...
+    # which option the user's words mean, from 1; or that they are a new command, or neither
 
 
 # --- Drone service and supervisor -------------------------------------------------------------
@@ -419,6 +444,3 @@ class Truth(Message):
     objects: list[TrueThing] = []
     openings: list[TrueThing] = []
     cars: list[TrueThing] = []
-
-
-ReportAnswer = Literal['yes', 'no', 'found', 'not found', 'partly', 'could not tell']

@@ -153,7 +153,7 @@ class Sandbox:
         return ended('checkpoint', 'the program ended without done() or checkpoint()')
 
     async def _call(self, skill, given):
-        seconds = given['wait_s'] + 10 if 'wait_s' in given else self.budgets.skill_call_s
+        seconds = given['wait_s'] + 60 if 'wait_s' in given else self.budgets.skill_call_s  # the model may still be reading the answer
         try:
             async with asyncio.timeout(seconds):
                 answer = skill(**given)
@@ -167,6 +167,9 @@ def advised(problem):
     if re.search(r'is not defined on `(list\[Sighting\]|None)', problem):
         return ('this name can still hold a whole list, or None; put the one you take under a new name, right after `if things:`, '
                 'and use that: one = max(things, key=lambda t: t.confidence)')
+    if re.search(r'is not defined on `\(?str\b.*in union `.*Sighting', problem):
+        return ('what the user picked can be words instead of a sighting; take it only if it is one, as in the example: '
+                'if isinstance(picked, Sighting): one = picked')
     if 'required parameters `id`, `taken_at`' in problem:
         return 'a Photo is only made by look(); fly to where the thing can be seen, aim() at it and call find() without a photo'
     if re.search(r'type `View` has no attribute|expected `Sighting`, found `View`', problem):

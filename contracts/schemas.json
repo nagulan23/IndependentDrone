@@ -22,12 +22,29 @@
   },
   "AgentMission": {
    "additionalProperties": false,
-   "description": "The body of AGENT_UPDATE.",
+   "description": "The body of AGENT_UPDATE. `request` is the latest: a new command given during the mission replaces it.",
    "properties": {
     "description": {
      "default": "",
      "title": "Description",
      "type": "string"
+    },
+    "doing": {
+     "default": "",
+     "title": "Doing",
+     "type": "string"
+    },
+    "ended_at": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Ended At"
     },
     "events": {
      "default": [],
@@ -40,6 +57,14 @@
     "id": {
      "title": "Id",
      "type": "integer"
+    },
+    "pictures": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/Picture"
+     },
+     "title": "Pictures",
+     "type": "array"
     },
     "programs": {
      "default": [],
@@ -64,6 +89,11 @@
     "request": {
      "title": "Request",
      "type": "string"
+    },
+    "started_at": {
+     "default": 0,
+     "title": "Started At",
+     "type": "integer"
     },
     "state": {
      "enum": [
@@ -688,7 +718,10 @@
       "limit_used",
       "checkpoint",
       "done",
-      "error"
+      "error",
+      "told",
+      "asked",
+      "answered"
      ],
      "title": "Kind",
      "type": "string"
@@ -1316,6 +1349,70 @@
    "title": "Mission",
    "type": "object"
   },
+  "MissionReport": {
+   "additionalProperties": false,
+   "description": "GET /api/agent/missions/<id>/report.",
+   "properties": {
+    "answer": {
+     "enum": [
+      "yes",
+      "no",
+      "found",
+      "not found",
+      "partly",
+      "could not tell",
+      "done",
+      "not done"
+     ],
+     "title": "Answer",
+     "type": "string"
+    },
+    "id": {
+     "title": "Id",
+     "type": "integer"
+    },
+    "pictures": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/Picture"
+     },
+     "title": "Pictures",
+     "type": "array"
+    },
+    "request": {
+     "title": "Request",
+     "type": "string"
+    },
+    "state": {
+     "enum": [
+      "planning",
+      "rehearsing",
+      "flying",
+      "asking",
+      "redeciding",
+      "reporting",
+      "done",
+      "failed",
+      "stopped"
+     ],
+     "title": "State",
+     "type": "string"
+    },
+    "text": {
+     "title": "Text",
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "request",
+    "state",
+    "answer",
+    "text"
+   ],
+   "title": "MissionReport",
+   "type": "object"
+  },
   "MissionRequest": {
    "additionalProperties": false,
    "properties": {
@@ -1548,6 +1645,25 @@
     "height"
    ],
    "title": "Photo",
+   "type": "object"
+  },
+  "Picture": {
+   "additionalProperties": false,
+   "properties": {
+    "image": {
+     "title": "Image",
+     "type": "string"
+    },
+    "label": {
+     "title": "Label",
+     "type": "string"
+    }
+   },
+   "required": [
+    "label",
+    "image"
+   ],
+   "title": "Picture",
    "type": "object"
   },
   "Point": {

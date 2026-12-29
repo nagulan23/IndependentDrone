@@ -77,3 +77,31 @@ export function guardText(guard) {
   if (guard.state === 'blocked') return guard.blocked ? `Stopped, ${metres(guard.blocked.obstacle_meters)} ahead` : 'Stopped';
   return 'No lidar';
 }
+
+/** What a mission given in words is at. */
+export function missionStatus({ state, doing }) {
+  const words = {
+    planning: 'Working out a plan', rehearsing: 'Trying the plan on a stand-in drone', flying: doing || 'Flying',
+    asking: 'Waiting for your answer', redeciding: 'Working out a new plan', reporting: 'Writing the report',
+  };
+  return words[state] ?? state;
+}
+
+/** The report's first line is the answer, its last the facts that code added. */
+export function reportParts(report) {
+  if (!report) return null;
+  const [answer, ...rest] = report.split('\n');
+  const facts = rest.length > 1 ? rest.pop() : '';
+  return { answer: answer.charAt(0).toUpperCase() + answer.slice(1), text: rest.join('\n'), facts };
+}
+
+const EVENT_WORDS = {
+  found: 'Found: ', told: 'Drone: ', asked: 'Drone: ', answered: 'You: ', user_message: 'You: ', blocked: 'Stopped by an obstacle: ', battery_low: 'Battery low: ',
+  battery_return: 'Going home: ', limit_used: 'Limit reached: ', surprise: 'Something was not as expected: ', checkpoint: 'Planning again: ', error: 'The plan stopped: ',
+};
+
+/** One line for an event, or null when the report says it already. */
+export function eventText({ kind, note }) {
+  if (kind === 'answered' && note.startsWith('Nobody answered')) return note;
+  return kind in EVENT_WORDS ? EVENT_WORDS[kind] + note : null;
+}

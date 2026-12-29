@@ -1,5 +1,7 @@
 """From a request to a program that is fit to fly: what the model is told, and the check, rehearsal and second tries."""
+import ast
 from dataclasses import dataclass, field
+import logging
 import math
 import re
 
@@ -10,6 +12,7 @@ from .sandbox import Sandbox
 from .skill_api import LIST, SKILLS
 
 TRIES = 3
+log = logging.getLogger('writing')
 
 # (words of requests it fits, the example), the most telling words first.
 EXAMPLES = [
@@ -251,14 +254,64 @@ if reply.choice != "Stay here":
     land()
 done(answer, hives, missed)
 ```'''),
+    (r'\b(my|mine|our|i (lost|left|missed|dropped|forgot))\b', '''Request: I lost my umbrella. Find it.
+The drone is on the ground at its start.
+
+It turns all the way round, and if there are several umbrellas it asks which one is the user's. It goes over that one, stays there and asks whether to come back: the user said nothing about the end.
+```python
+take_off(6)
+answer = "I found no umbrella from here."
+for heading in range(0, 360, 45):
+    aim((heading, -20))
+    find("umbrella")
+umbrellas = known("umbrella")
+if umbrellas:
+    umbrella = max(umbrellas, key=lambda u: u.confidence)
+    if len(umbrellas) > 1:
+        picked = ask_user(f"I found {len(umbrellas)} umbrellas. Which one is yours?", umbrellas).choice
+        if isinstance(picked, Sighting):
+            umbrella = picked
+    go_to(Point(north=umbrella.north, east=umbrella.east, up=umbrella.top_m + 4))
+    answer = f"Your umbrella is {umbrella.north:.0f} m north and {umbrella.east:.0f} m east of the start."
+reply = ask_user(answer + " Shall I come back?", ["Come back", "Stay here"])
+if reply.choice != "Stay here":
+    go_to(Point(north=0, east=0, up=6))
+    land()
+done(answer, umbrellas, ["anything hidden from the start"])
+```'''),
 ]
+KNOWN_EXAMPLE = '''Request: Go to the other haystack and tell me how tall it is.
+The drone is already flying, 8 m up, 12 m north and 3 m east of its start.
+Found before, and still in known():
+- known("haystack"): 2
+
+It takes the haystack that is farther from where the drone is now from known(), so it need not look again, and goes over it. It stays there and asks whether to come back: the user said nothing about the end.
+```python
+here = state().position
+answer = "I know of no haystack."
+stacks = known("haystack")
+if stacks:
+    other = max(stacks, key=lambda s: abs(s.north - here.north) + abs(s.east - here.east))
+    go_to(Point(north=other.north, east=other.east, up=other.top_m + 4))
+    answer = f"I am above the other haystack. It is {other.top_m:.1f} m tall."
+reply = ask_user(answer + " Shall I come back?", ["Come back", "Stay here"])
+if reply.choice != "Stay here":
+    go_to(Point(north=0, east=0, up=8))
+    land()
+done(answer, stacks, [])
+```'''
 FOLLOW, HOVER, PHOTO = 1, 2, 3  # places in EXAMPLES, as the numbers below
-NO_JOB, SEEK = 9, 10
+NO_JOB, SEEK, MINE = 9, 10, 11
+COUNT, IN_PLACE = 5, 6
 USUAL = [SEEK, 7, 5]  # shown when too few words fit: look for, judge, count
 NO_QUESTION = [HOVER, 8, 4]  # with a request to hover: go, land. The others end with a question, and the model copies that
 SHOWN = 3
+# Looking for something of the user's own, of which there may be several.
+OWN = re.compile(r'\b(my|our)\b(?=.*\b(find|where|look|search|spot|see|locate|lost|missing|seen)\b)|\b(find|where|look|search|spot|see|locate|lost|missing|seen|missed|dropped|forgot|left)\b(?=.*\b(my|our)\b)|\bi (lost|left|missed|dropped|forgot)\b', re.I)
 
 FLYING = 'already flying'
+KNOWN_WORDS = re.compile(r'\b(other|another|again|first|second|third|last|next|nearest|farthest) (one|car|thing)\b|\bthat one\b|\bthem\b|^(go to|fly to|check|look at) it\b', re.I)
+FOUND_BEFORE = 'Found before, and still in known():'
 GROUND = 'The drone is on the ground at its start.'
 HOME = re.compile(r'^(?!.*(not|n.t|without) land).*((come|fly|get|go|bring \w+|head) (back|home)|return|back (to|at) the start|land (back )?(at|on) (the|its|your) (start|pad)|land (afterwards|after that))', re.I)
 ASKING = re.compile(r'^reply = ask_user\(.*\nif reply\.choice != "Stay here":\n    (go_to\(.*\))\n    land\(\)$', re.M)
@@ -277,6 +330,12 @@ def fitted(example: str, asked: str, flying: bool) -> str:
     return example
 
 
+def speaks_of_known(asked: str, labels) -> bool:
+    """Whether a later request is about something found before: it names it, or says "it", "the other one" and the like."""
+    things = {label.lower().split()[-1].rstrip('s') for label in labels}
+    return bool(things & {w.rstrip('s') for w in re.findall(r'\w+', asked.lower())} or KNOWN_WORDS.search(asked))
+
+
 def examples_for(summary: str) -> str:
     """The worked examples nearest to a request, the nearest last. All of them would fill the context, and a small model copies
     the shape of what it is shown."""
@@ -287,8 +346,14 @@ def examples_for(summary: str) -> str:
         fitting = [i for i in fitting if i in NO_QUESTION] + NO_QUESTION
     elif HOME.search(asked) and set(fitting) - set(NO_QUESTION):  # what to do before coming home matters more than the landing
         fitting = [i for i in fitting if i not in NO_QUESTION]
-    order = list(dict.fromkeys(fitting + USUAL))[:SHOWN]
-    return '\n\n'.join(fitted(EXAMPLES[i][1], asked, flying) for i in reversed(order))
+    order = list(dict.fromkeys(fitting + USUAL))
+    if OWN.search(asked):  # without those that stop at the first one found, or the model copies that and never asks which
+        order = [MINE, IN_PLACE if IN_PLACE in fitting else COUNT]
+    order = [i for i in order if i != MINE or OWN.search(asked)][:SHOWN]
+    shown = [fitted(EXAMPLES[i][1], asked, flying) for i in reversed(order)]
+    if FOUND_BEFORE in summary:  # a longer request, so one example less: the context is full
+        shown = [shown[-1], fitted(KNOWN_EXAMPLE, asked, flying)] if speaks_of_known(asked, re.findall(r'^- known\("(.+?)"\)', summary, re.M)) else shown[-2:]
+    return '\n\n'.join(shown)
 
 
 RULES = f'''You fly a camera drone by writing one short Python program for each request.
@@ -351,11 +416,50 @@ def whereabouts(state: State) -> str:
     return f'The drone is already flying, {p.up:.0f} m up, {away}.' if state.flying else f'The drone is on the ground {away}.'
 
 
+WHICH = ('It is the user\'s own: as in the umbrella example, look everywhere first, take what known() has, and if there are several ask '
+         'which one is theirs before going to it.')
+
+
+def notes(request: str) -> str:
+    return f'\n{WHICH}' if OWN.search(request) else ''
+
+
 def first_summary(request: str, state: State, home: tuple[float, float] | None = None) -> str:
     limits = state.limits
-    return (f'Request: {in_metres(request, home)}\n{whereabouts(state)}\n\n'
+    return (f'Request: {in_metres(request, home)}\n{whereabouts(state)}{notes(request)}\n\n'
             f'Battery {state.battery_percent:.0f}%, about {state.minutes_left:.0f} minutes. '
             f'Height limit {limits.height_max_m:g} m, distance limit {limits.home_radius_m:g} m.')
+
+
+def where(thing) -> str:
+    return (f'{abs(thing.north):.0f} m {"north" if thing.north >= 0 else "south"}, '
+            f'{abs(thing.east):.0f} m {"east" if thing.east >= 0 else "west"}')
+
+
+MOST_LINES = 8  # of things found and of programs flown, each; the context has no room for more
+
+
+def next_summary(request: str, state: State, *, known=(), before=(), programs=(), last='', left='', home=None) -> str:
+    """The summary for a program that goes on from others: what was asked, flown and found before, and why a new one is due. A new
+    command about something else gets the plain summary: told of other things, a small model takes them for what is wanted."""
+    if not programs and not last and not speaks_of_known(request, {s.label for s in known}):
+        return first_summary(request, state, home)
+    lines = [f'Request: {in_metres(request, home)}', whereabouts(state) + notes(request)]
+    if known:
+        lines.append(FOUND_BEFORE)
+        for label in dict.fromkeys(s.label for s in known):
+            things = [s for s in known if s.label == label]
+            lines.append(f'- known("{label}"): {len(things)}, at ' + '; '.join(where(s) for s in things[:4]))
+        lines = lines[:3 + MOST_LINES]
+    if before:
+        lines.append('Asked before, and over now: ' + ' / '.join(before[-2:]))
+    if programs:
+        lines += ['Programs flown so far:', *(f'{n}. {p}' for n, p in list(enumerate(programs, 1))[-3:])]
+    if last:
+        lines.append(f'Now: {last}')
+    return '\n'.join(lines) + (
+        f'\n\nBattery {state.battery_percent:.0f}%, about {state.minutes_left:.0f} minutes. '
+        f'Height limit {state.limits.height_max_m:g} m, distance limit {state.limits.home_radius_m:g} m.' + (f' Left: {left}.' if left else ''))
 
 
 @dataclass
@@ -366,7 +470,27 @@ class Written:
     rehearsals: list = field(default_factory=list)
 
 
-async def examine(sandbox, decision, state):
+def forgets(program: str) -> list[str]:
+    """Names that keep only what the last photo of a loop showed, and are used after it as if they had everything."""
+    out = []
+    tree = ast.parse(program)
+    names = [n for n in ast.walk(tree) if isinstance(n, ast.Name)]
+    for loop in (n for n in ast.walk(tree) if isinstance(n, ast.For)):
+        inside = list(ast.walk(loop))
+        if any(isinstance(n, ast.Break) for n in inside):
+            continue
+        for a in inside:
+            if (isinstance(a, ast.Assign) and isinstance(a.targets[0], ast.Name) and isinstance(a.value, ast.Call)
+                    and getattr(a.value.func, 'id', '') == 'find'):
+                name = a.targets[0].id
+                later = sorted((n for n in names if n.id == name and n.lineno > loop.end_lineno), key=lambda n: n.lineno)
+                if later and isinstance(later[0].ctx, ast.Load):
+                    what = ast.unparse(a.value.args[0]) if a.value.args else '...'
+                    out.append(f'after the loop `{name}` has only what the last photo showed; put `{name} = known({what})` right after the loop')
+    return out
+
+
+async def examine(sandbox, decision, state, known=()):
     """The program with its unset names set, its rehearsals, and what is wrong with it. A small model often forgets that a
     name set inside an `if` has no value when nothing was found, and does not understand it when told. So a name that the
     program itself sets somewhere starts empty, and the program must then pass everything as it stands. Nothing that
@@ -376,11 +500,11 @@ async def examine(sandbox, decision, state):
         wrong = await sandbox.check(program)
         if wrong:
             break
-        rehearsals = await rehearse(sandbox, program, state.limits, state)
+        rehearsals = await rehearse(sandbox, program, state.limits, state, known)
         unset = {name for _, _, result in rehearsals for name in NO_VALUE.findall(result.event.note)} - repaired
         unset = {name for name in unset if re.search(rf'^\s+(for )?{name}\b[^=(]*(=[^=]| in )', program, re.M)}
         if not unset:
-            wrong = problems(rehearsals)
+            wrong = problems(rehearsals) + forgets(decision.program)
             if (not wrong and re.search(r'^\s*land\(\)', program, re.M)
                     and not any(call.skill == 'land' for _, _, result in rehearsals for call in result.calls)):
                 wrong.append('land() is never reached, because done() ends the program before it; land first, then done()')
@@ -389,25 +513,35 @@ async def examine(sandbox, decision, state):
         program = ''.join(f'{name} = []\n' for name in sorted(unset)) + program
     # The model gets its own program back, not one with lines it did not write.
     if repaired:
-        rehearsals = await rehearse(sandbox, decision.program, state.limits, state)
+        rehearsals = await rehearse(sandbox, decision.program, state.limits, state, known)
         wrong = problems(rehearsals)
     return decision, [], wrong
 
 
-async def write_program(model: ModelClient, sandbox: Sandbox, summary: str, state: State) -> Written:
+async def write_program(model: ModelClient, sandbox: Sandbox, summary: str, state: State, *, known=(), flown=(),
+                        on_step=lambda step: None) -> Written:
     """Ask for a program until one passes the type check and every rehearsal, three times at most. One that only forgets to
-    land when it finds nothing is safe (the drone hovers there), so on the last try it is taken, and the user is told."""
+    land when it finds nothing is safe (the drone hovers there), so on the last try it is taken, and the user is told.
+
+    `known` is what the mission found before, `flown` the programs that must not come again, and `on_step` is told
+    'planning' and 'rehearsing'."""
     written, asked = Written(), summary
     for attempt in range(TRIES):
         decision, rehearsals = None, []
         try:
+            on_step('planning')
             decision = await model.decide(asked, attempt)
+            on_step('rehearsing')
             if not decision.description and written.tries and written.tries[-1][0]:
                 decision = decision.model_copy(update={'description': written.tries[-1][0].description})
-            decision, rehearsals, wrong = await examine(sandbox, decision, state)
+            decision, rehearsals, wrong = await examine(sandbox, decision, state, known)
+            if decision.program in flown:
+                wrong = ['this program was flown already and ended the same way; do it differently']
         except ValueError as error:
             wrong = [str(error)]
         written.tries.append((decision, wrong))
+        if wrong:
+            log.info('try %d cannot be flown: %s\n%s', attempt + 1, '; '.join(wrong), decision.program if decision else '')
         if attempt == TRIES - 1 and len(wrong) == 1 and STAYS_UP in wrong[0]:
             decision = decision.model_copy(update={'description': f'{decision.description} If it finds nothing, it stays in the air.'.strip()})
             wrong = []

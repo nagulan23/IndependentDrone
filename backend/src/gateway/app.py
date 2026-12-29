@@ -6,9 +6,13 @@ from contextlib import asynccontextmanager
 import json
 import logging
 import os
+from pathlib import Path
 import re
 
-from contracts import gateway as api
+from agent.drone import DroneClient
+from agent.manager import Busy as AgentBusy, MissionManager
+from agent.model import LocalModel
+from contracts import agent as agent_api, gateway as api
 from dotenv import load_dotenv
 from pydantic import BaseModel, ValidationError
 from starlette.applications import Starlette
@@ -33,6 +37,11 @@ BODY_LIMIT = 100 * 1024
 PHOTO_LIMIT = 15 * 1024 * 1024
 TELEMETRY_EVERY_S = 0.5
 MEASURE_PITCHES = (None, -5, -15)  # as it points now, then until the whole tree is in view; the camera sees 36 degrees of height
+
+
+# Typed instead of pressed; these never wait for the model.
+AT_ONCE = [('stop', re.compile(r'(please )?(stop|halt|freeze)( now| it| please)?', re.I)),
+           ('rtl', re.compile(r'(please )?((come|go|fly|return) (back|home|back home|to launch)|return)( now| please)?', re.I))]
 
 
 class Refused(Exception):
@@ -131,14 +140,18 @@ def given(**args):
 
 class Gateway:
 
-    def __init__(self, drone, companion):
+    def __init__(self, drone, companion, agent):
         self.drone = drone
         self.companion = companion
+        self.start = None  # latitude and longitude of the last place it stood with the motors off
+        self.agent = agent(on_message=self.tell_agent_news, come_home=drone.return_to_launch, home=lambda: self.start)
         self.missions = MissionControl(drone, companion, on_change=self.tell_everyone)
         self.listeners = set()  # one queue of messages for each open WebSocket
 
     # Flying -----------------------------------------------------------------------------------
     async def run(self, prompt, plan):
+        if self.agent.busy:
+            raise Refused(409, 'The drone is busy with another task. Stop it first.')
         try:
             return await self.missions.run(prompt, plan, execute)
         except (Busy, Interrupted) as error:
@@ -153,6 +166,7 @@ class Gateway:
 
     async def take_over(self, reason, command):
         """The operator's own command: ends whatever is running and goes first."""
+        await self.agent.stop(reason)
         return JSONResponse(await self.missions.take_over(reason, command))
 
     async def takeoff(self, request):
@@ -207,6 +221,53 @@ class Gateway:
         return JSONResponse({
             'success': True, 'message': f'Executed: {done}' if done else 'No actions recognised',
             'prompt': prompt, 'actions': actions, 'results': results})
+
+    # Missions in words ------------------------------------------------------------------------
+    async def at_once(self, text):
+        """The answer to words that mean Stop or Return, else None."""
+        for name, words in AT_ONCE:
+            if words.fullmatch(text.strip(' .!')):
+                return await getattr(self, name)(None)
+
+    async def agent_mission(self, request):
+        wanted = (await read(request, agent_api.MissionRequest, 'request is required')).request.strip()
+        if not wanted:
+            raise Refused(400, 'request is required')
+        if not self.agent.busy and self.missions.busy:
+            raise Refused(409, 'The drone is busy with another task. Stop it first.')
+        if self.drone.state.isArmed and (done := await self.at_once(wanted)):
+            return done
+        if self.drone.is_connected and not self.drone.state.isArmed:
+            self.start = self.drone.state.latitude, self.drone.state.longitude
+        log.info('mission: "%s"', wanted)
+        try:
+            return JSONResponse((await self.agent.start(agent_api.MissionRequest(request=wanted))).model_dump(), status_code=202)
+        except AgentBusy as error:
+            raise Refused(409, str(error)) from None
+
+    async def agent_reply(self, request):
+        said = await read(request, agent_api.UserReply, 'id and text are required')
+        if not said.text.strip():
+            raise Refused(400, 'text is required')
+        if self.agent.busy and not self.agent.answers_question(said.text) and (done := await self.at_once(said.text)):
+            return done
+        try:
+            await self.agent.reply(said)
+        except ValueError as error:
+            raise Refused(409, str(error)) from None
+        return JSONResponse({})
+
+    async def agent_report(self, request):
+        report = self.agent.report(request.path_params['id'])
+        if not report:
+            raise Refused(404, 'no such mission, or it is not over')
+        return JSONResponse(report.model_dump())
+
+    async def agent_photo(self, request):
+        picture = self.agent.photo(request.path_params['name'])
+        if not picture:
+            raise Refused(404, 'no such picture')
+        return Response(picture, media_type='image/jpeg')
 
     # Looking ----------------------------------------------------------------------------------
     async def health(self, request):
@@ -284,6 +345,10 @@ class Gateway:
             for queue in self.listeners:
                 queue.put_nowait(update)
 
+    def tell_agent_news(self, news):
+        for queue in self.listeners:
+            queue.put_nowait(message(news))
+
     async def socket(self, ws):
         """Telemetry twice a second, and the mission on connecting and whenever it changes."""
         await ws.accept()
@@ -291,6 +356,8 @@ class Gateway:
         queue = asyncio.Queue()
         queue.put_nowait(message(api.Connected(message='Telemetry stream initialized')))
         queue.put_nowait(self.mission_update())
+        for news in self.agent.current():
+            queue.put_nowait(message(news))
         self.listeners.add(queue)
 
         async def send():
@@ -347,6 +414,10 @@ class Gateway:
             post('/api/drone/land-on-pad', self.land_on_pad),
             post('/api/vision/ask', self.ask),
             post('/api/video/offer', self.video_offer),
+            post('/api/agent/mission', self.agent_mission),
+            post('/api/agent/reply', self.agent_reply),
+            get('/api/agent/missions/{id:int}/report', self.agent_report),
+            get('/api/agent/photos/{name}', self.agent_photo),
             post('/api/ai/dispatch', self.dispatch),
             post('/api/drone/dispatch', self.dispatch),
             WebSocketRoute('/{path:path}', self.socket),
@@ -363,7 +434,13 @@ async def answer_failed(request, error):
     return JSONResponse({'error': str(error) or type(error).__name__}, status_code=500)
 
 
-def create_app(drone, companion):
+def real_agent(**more):
+    folder = Path(os.environ.get('MISSIONS_DIR') or Path(__file__).parents[3] / 'missions')
+    return MissionManager(DroneClient(), LocalModel(), folder=folder, **more)
+
+
+def create_app(drone, companion, agent=real_agent):
+    """`agent(on_message, come_home, home)` makes the mission manager."""
     @asynccontextmanager
     async def lifespan(app):
         try:
@@ -371,10 +448,11 @@ def create_app(drone, companion):
         except OSError as error:
             log.error('Could not open the PX4 link: %s', error)
         yield
+        await gateway.agent.close()
         drone.close()
         await companion.close()
 
-    gateway = Gateway(drone, companion)
+    gateway = Gateway(drone, companion, agent)
     return Starlette(
         routes=gateway.routes(), lifespan=lifespan,
         middleware=[Middleware(CORSMiddleware, allow_origins=['*'], allow_methods=['*'], allow_headers=['*'])],

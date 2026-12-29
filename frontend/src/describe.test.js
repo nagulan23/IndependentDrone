@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { area, guardText, place, reading, stepDetail, stepTitle, verdict } from './describe.js';
+import { area, eventText, guardText, missionStatus, place, reading, reportParts, stepDetail, stepTitle, verdict } from './describe.js';
 
 test('an unknown number is a dash, never a made-up value', () => {
   assert.equal(reading(null, 1, ' m'), '–');
@@ -44,4 +44,23 @@ test('places and the obstacle guard', () => {
   assert.equal(guardText(null), '–');
   assert.equal(guardText({ state: 'blocked', blocked: { obstacle_meters: 10.04 } }), 'Stopped, 10.0 m ahead');
   assert.equal(guardText({ state: 'blocked', blocked: { obstacle_meters: null, reason: 'height limit' } }), 'Stopped: height limit');
+});
+
+test('what a mission is at, in words', () => {
+  assert.equal(missionStatus({ state: 'planning', programs: [] }), 'Working out a plan');
+  assert.equal(missionStatus({ state: 'flying', doing: 'Landing' }), 'Landing');
+  assert.equal(missionStatus({ state: 'flying', doing: '' }), 'Flying');
+  assert.equal(missionStatus({ state: 'redeciding' }), 'Working out a new plan');
+});
+
+test('a report is its answer, its words and the facts', () => {
+  assert.deepEqual(reportParts('not found\nI saw no car.\n2 min, 8 photos'), { answer: 'Not found', text: 'I saw no car.', facts: '2 min, 8 photos' });
+  assert.equal(reportParts(null), null);
+});
+
+test('only events that tell the user something are shown', () => {
+  assert.equal(eventText({ kind: 'found', note: 'red car, 12 m north, 4 m east' }), 'Found: red car, 12 m north, 4 m east');
+  assert.equal(eventText({ kind: 'answered', note: 'the left one' }), 'You: the left one');
+  assert.equal(eventText({ kind: 'answered', note: 'Nobody answered, so the drone goes on alone' }), 'Nobody answered, so the drone goes on alone');
+  assert.equal(eventText({ kind: 'done', note: 'x' }), null);
 });
