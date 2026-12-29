@@ -8,13 +8,14 @@ import math
 from collections.abc import Awaitable, Callable
 
 from contracts.agent import (
-    Aim, AimAt, Area, Blocked, Heading, LimitReached, Lost, Photo, Point, Reply, Sighting, State, TakeOff, Tilt, View,
+    Aim, AimAt, Area, Blocked, Heading, LimitReached, Lost, Photo, Point, Reply, Sighting, SkillError, State, TakeOff, Tilt, View,
 )
 import numpy as np
 
 from . import views
-from .eyes import Eyes
+from .eyes import ANSWER, Eyes, facts, JUDGE
 from .pilot import Pilot
+from .report import placed
 from .sight import to_world
 from .space import CLEAR_M as KEEP_M
 
@@ -27,6 +28,9 @@ FARTHER, FARTHEST_M = 1.7, 15.0  # how much farther each time, and the most
 CHECK_EVERY_M = 5.0     # flown towards a thing between two looks at whether it is still there
 SAME_PLACE_M = 1.5      # a thing found this near to where it was is the same, and still there
 MOVED_M = 4.0           # up to here it has moved a little, and the view is moved with it
+SIDES = 3               # what was found is looked at again from this many sides before known() gives it to a program
+SIDE_BACK_M, SIDE_ABOVE_M = 4.0, 3.0  # from it, and above its top
+SIZES_DIFFER = 3.0      # things of one description that differ by this factor in size are said to the user
 
 
 async def nobody(question, options, wait_s):
@@ -41,6 +45,8 @@ class Runtime(Eyes):
         super().__init__(drone, model)
         self.tell, self.ask = tell, ask
         self.pilot = Pilot(drone)
+        self.checked = set()   # ids of what was looked at again from several sides
+        self.sizes_told = None
 
     async def look(self) -> Photo:
         photo = await super().look()
@@ -62,6 +68,66 @@ class Runtime(Eyes):
                 await self.drone.aim(AimAt(heading=heading, tilt=tilt))
                 return [self.sightings.things[s.id] for s in found]
         return found
+
+    async def known(self, what: str | None = None) -> list[Sighting]:
+        """With a description, what was found of it and not yet looked at again is looked at from three sides first, and what
+        most sides show to be something else is forgotten and the user told. That takes flying: known() is for after the search."""
+        if what and (await self.drone.state()).flying:
+            await self._look_again(what)
+        return super().known(what)
+
+    async def _look_again(self, what: str):
+        new = [s for s in super().known(what) if s.id not in self.checked]
+        for thing in new:
+            await self._check(thing, what)
+        kept = super().known(what)
+        sizes = sorted(s.size_m for s in kept)
+        if new and len(sizes) > 1 and sizes[-1] > SIZES_DIFFER * max(sizes[0], .1) and (what, sizes) != self.sizes_told:
+            self.sizes_told = what, sizes
+            self.tell_user(f'The {what} found differ a lot in size: from {sizes[0]:.1f} m to {sizes[-1]:.1f} m across.')
+
+    async def _check(self, thing: Sighting, what: str):
+        """Looks at a thing from up to three sides, as far as they can be reached. A look votes yes or no; one that cannot tell,
+        such as a thing cut off by the picture, votes neither way. It is forgotten when more looks say no than yes."""
+        self.checked.add(thing.id)
+        first = thing.seen_from[-1].bearing if thing.seen_from else 0.0
+        votes = []
+        for turn in (0, 120, 240, 60, 180, 300):  # the last three stand in for sides that cannot be reached
+            if len(votes) == SIDES:
+                break
+            try:
+                votes.append(await self._vote(thing, what, first + turn))
+            except SkillError as error:
+                log.info('cannot look at "%s" from %d degrees: %s', what, turn, error)
+                if isinstance(error, LimitReached) and self.pilot.space and 'photos' in str(error):
+                    break
+        if votes.count('no') > votes.count('yes'):
+            self.sightings.forget(thing.id)
+            self.tell_user(f'The {what} at {placed(thing.north, thing.east)} was not one: {votes.count("no")} of {len(votes)} '
+                           'close looks said no.')
+
+    async def _vote(self, thing: Sighting, what: str, bearing: float) -> str:
+        spot = views.around(thing, max(SIDE_BACK_M, thing.size_m / 2 + BESIDE_M), bearing % 360, thing.top_m + SIDE_ABOVE_M)
+        await self.go_to(spot, Point(north=thing.north, east=thing.east, up=thing.up))
+        photo = await self.look()
+        before = set(self.sightings.things)
+        found = await super().find(what, photo)
+        near = sorted((math.dist((s.north, s.east), (thing.north, thing.east)), s.id) for s in found)
+        if not near or near[0][0] > max(MOVED_M, thing.size_m / 2):
+            return 'no'
+        for _, id in near[1:]:
+            if id not in before and id != thing.id:
+                self.sightings.forget(id)  # the same thing again, placed a little differently
+        id = near[0][1]
+        if id not in self.sightings.things:
+            return 'no'
+        seen = next(e for e in reversed(self.sightings.seen[id]) if e['photo'] == photo.id)
+        if seen['cut_off']:
+            return 'unsure'
+        about = self.sightings.things[id].model_copy(update={'size_m': seen['size_m'], 'recess_m': seen['recess_m']})
+        question = f'Is this a {what}? Both its kind and its colour, if one is named, must fit.'
+        answer = await self.model.see(self._close_up(about, seen), JUDGE.format(question=question, facts=facts(about)), ANSWER)
+        return answer.answer['answer']
 
     def _distance(self, thing):
         return self.sightings.best(thing.id)['distance']

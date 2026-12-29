@@ -123,7 +123,8 @@ class World:
 
 
 @pytest.fixture
-async def world(tmp_path):
+async def world(tmp_path, monkeypatch):
+    monkeypatch.setattr('agent.runtime.SIDES', 0)  # what is found is not looked at again here; tests/test_confirm.py does that
     made = []
 
     def make(*programs, **options):
@@ -162,7 +163,7 @@ async def test_which_one_is_asked_with_numbered_pictures(world):
     await w.manager.reply(UserReply(id=id, text='number 2'))
     await w.ended()
     assert not [c for c, _ in w.model.asked if c == 'choose']  # plain numbers need no model
-    east = w.manager.skills.known('red car')[1].east
+    east = w.manager.skills.sightings.known('red car')[1].east
     assert f'{east:.1f} m east' in (w.folder / str(id) / 'record.txt').read_text()
 
 

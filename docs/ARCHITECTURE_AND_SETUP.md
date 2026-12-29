@@ -384,7 +384,7 @@ Nineteen skills; none names a kind of object (what to look for is plain words fr
 | `rectangle(north_south, east_west)` | An area from the user's own words, "5 m west to 12 m east"; code sets the signs, which models get wrong |
 | `sweep(area, object_size, height=None)` | Viewpoints that cover an area with the object at least 48 pixels across, or from the height the user named |
 | `ring(target, distance, heights, count)` | Viewpoints around a target, overlapping, at two or more heights |
-| `known(what=None)` | Everything sighted this mission, duplicates merged |
+| `known(what=None)` | Everything sighted this mission, duplicates merged; with `what`, first looked at again from three sides, and what most sides show to be something else is dropped (`CONTRACT.md`) |
 | `state()` | Battery, minutes left, position, limits |
 | `tell_user(text)` | Says something without waiting |
 | `ask_user(question, options=[], wait_s=120)` | Hovers, asks, waits |

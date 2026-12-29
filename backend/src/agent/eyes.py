@@ -78,9 +78,10 @@ class Eyes:
         seen = await self.model.see(picture, JUDGE.format(question=question, facts=measured), ANSWER)
         return Verdict.model_validate(seen.answer)
 
-    def _close_up(self, s: Sighting):
-        x1, y1, x2, y2 = self.sightings.best(s.id)['box']
-        photo = Image.open(BytesIO(self.pictures[s.photo]))
+    def _close_up(self, s: Sighting, seen: dict | None = None):
+        """The picture of a sighting that shows it best, or the one of a measurement `seen` of it."""
+        x1, y1, x2, y2 = (seen or self.sightings.best(s.id))['box']
+        photo = Image.open(BytesIO(self.pictures[seen['photo'] if seen else s.photo]))
         margin = max(CROP_MARGIN * max(x2 - x1, y2 - y1), 24)
         crop = photo.crop((max(0, x1 - margin), max(0, y1 - margin), min(photo.width, x2 + margin), min(photo.height, y2 + margin)))
         scale = CROP_PX / max(crop.size)

@@ -65,8 +65,8 @@ class MissionSkills(Runtime):
         self.looked, self.views, self.verdict, self.wanted = False, [], None, set()
         self.photos_before, self.events_before = self.photos, len(self.manager.mission.events)
 
-    def known(self, what: str | None = None) -> list[Sighting]:
-        found = super().known(what)
+    async def known(self, what: str | None = None) -> list[Sighting]:
+        found = await super().known(what)
         self.wanted |= {s.label for s in found} if what is None else {what}
         return found
 

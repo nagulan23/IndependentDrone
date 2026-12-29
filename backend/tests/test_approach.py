@@ -35,7 +35,7 @@ async def test_a_thing_that_moved_away_is_lost():
     drone.on_the_way = gone
     with pytest.raises(Lost, match='car is no longer where it was seen'):
         await runtime.view_from(car, 5, 180, 3)
-    assert not runtime.known('car')
+    assert not await runtime.known('car')
 
 
 async def test_a_thing_that_moved_a_little_is_followed():
