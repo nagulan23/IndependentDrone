@@ -97,7 +97,10 @@ def middle(low_to_high):
 
 
 def measure(look: Look, depth, box):
-    """Place, size, top, recess and cut_off of what is in a box (x1, y1, x2, y2 in pixels); None when its distance is unknown.
+    """Place, size, top, height, recess and cut_off of what is in a box (x1, y1, x2, y2 in pixels); None when its distance is unknown.
+
+    `top_m` is the level of its top above the start; `height_m` its height above the ground at its foot, which is `top_m` when that
+    ground was not seen (no flat surface round it, or its foot is out of the picture).
 
     `covers` is [south, north, west, east] of what stands on the ground or before a wall, else None.
     """
@@ -112,7 +115,7 @@ def measure(look: Look, depth, box):
         recess = REACH_M - float(surface((x1 + x2) / 2, (y1 + y2) / 2))
     else:
         recess = float(np.nanmedian(core - surface(xs, ys)))
-    covers = None
+    covers = height = None
     if recess is not None and recess > OPENING_M:
         far = float(surface((x1 + x2) / 2, (y1 + y2) / 2))  # a hole: it is in the surface around it
         north, east, up = to_world(look, (x1 + x2) / 2, (y1 + y2) / 2, far)
@@ -144,12 +147,17 @@ def measure(look: Look, depth, box):
         north, east, up = to_world(look, look.width / 2 + across / away, look.height / 2 + below / away, away + behind)
         norths, easts, ups = to_world(look, xs, ys, zs)
         top = float(np.percentile(ups, 98))
+        if surface is not None and flat and ys.max() < look.height - max(2, EDGE * look.height):  # its foot is in the picture
+            low = ys.max()
+            column = float(xs[ys >= low - 3].mean())
+            height = max(0.0, top - to_world(look, column, low, float(surface(column, low)))[2])  # above the ground at its foot
         if covers:  # the ground it covers, as far as this side shows it: its middle, not that of the picture
             covers = [round(float(v), 2) for v in (*np.percentile(norths, (.5, 99.5)), *np.percentile(easts, (.5, 99.5)))]
             north, east = sum(covers[:2]) / 2, sum(covers[2:]) / 2
     mx, my = max(2, EDGE * look.width), max(2, EDGE * look.height)
     return {'north': round(float(north), 2), 'east': round(float(east), 2), 'up': round(float(up), 2),
             'size_m': round(max(w, h) / look.focal_px * far, 2), 'top_m': round(float(top), 2),
+            'height_m': round(float(top if height is None else height), 2),
             'recess_m': None if recess is None else round(recess, 2),
             'covers': covers, 'cut_off': bool(x1 <= mx or y1 <= my or x2 >= look.width - mx or y2 >= look.height - my),
             'distance': round(far, 2)}
@@ -194,7 +202,7 @@ class Sightings:
             view = SeenFrom(bearing=bearing % 360, height=look.position.up)
             self.things[id] = out[id] = Sighting(
                 id=id, label=what, confidence=max(confidence, old.confidence if old else 0), **self._place(self.seen[id]),
-                **{k: best[k] for k in ('size_m', 'top_m', 'recess_m', 'cut_off', 'photo')},
+                **{k: best[k] for k in ('size_m', 'top_m', 'height_m', 'recess_m', 'cut_off', 'photo')},
                 seen_from=[*(old.seen_from if old else []), view])
         return list(out.values())
 

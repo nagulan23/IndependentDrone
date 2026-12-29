@@ -26,7 +26,7 @@ NOTES = {
     'Point': 'metres from the start: south and west are negative, up is the height',
     'Heading': '0 is north, 90 is east',
     'Tilt': '0 is level, -90 straight down',
-    'Sighting': 'one thing that was found; up is the height of its middle, top_m is how tall it stands, size_m its larger side, all in metres; '
+    'Sighting': 'one thing that was found, all in metres; up is the height of its middle and top_m the level of its top, both above the start (to fly over it: higher than top_m); height_m is how tall it stands above the ground at its foot; size_m its larger side; '
                 'recess_m over 0.3 is an opening one can see into, None is unknown; cut_off: only part of it was in the photo',
     'Photo': 'comes only from look()',
     'Area': 'the corners, in order',

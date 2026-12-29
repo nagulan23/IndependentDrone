@@ -2317,6 +2317,18 @@
      "title": "East",
      "type": "number"
     },
+    "height_m": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Height M"
+    },
     "id": {
      "title": "Id",
      "type": "integer"

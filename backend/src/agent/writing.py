@@ -144,8 +144,8 @@ for heading in range(0, 360, 45):
     find("haystack")
 stacks = known("haystack")
 if stacks:
-    tallest = max(stacks, key=lambda s: s.top_m)
-    answer = f"I found {len(stacks)} haystacks. The biggest is {tallest.top_m:.1f} m tall and {tallest.size_m:.1f} m across."
+    tallest = max(stacks, key=lambda s: s.height_m)
+    answer = f"I found {len(stacks)} haystacks. The biggest is {tallest.height_m:.1f} m tall and {tallest.size_m:.1f} m across."
     go_to(Point(north=tallest.north, east=tallest.east, up=tallest.top_m + 4))
 reply = ask_user(answer + " Shall I come back?", ["Come back", "Stay here"])
 if reply.choice != "Stay here":
@@ -327,7 +327,7 @@ stacks = known("haystack")
 if stacks:
     other = max(stacks, key=lambda s: abs(s.north - here.north) + abs(s.east - here.east))
     go_to(Point(north=other.north, east=other.east, up=other.top_m + 4))
-    answer = f"I am above the other haystack. It is {other.top_m:.1f} m tall."
+    answer = f"I am above the other haystack. It is {other.height_m:.1f} m tall."
 reply = ask_user(answer + " Shall I come back?", ["Come back", "Stay here"])
 if reply.choice != "Stay here":
     go_to(Point(north=0, east=0, up=8))
@@ -394,7 +394,7 @@ RULES = f'''You fly a camera drone by writing one short Python program for each 
 
 Rules:
 - The program flies the whole flight; nothing happens that it does not do. The request says where the drone is: on the ground, take_off(height) comes first; already flying, there is no take_off().
-- You choose every height, place and direction the user did not give: low and near for small things, higher for a wide view, always above the top_m of what is below.
+- You choose every height, place and direction the user did not give: low and near for small things, higher for a wide view, always above the top_m of what is below. top_m is a level above the start; how tall a thing is, is its height_m.
 - How the flight ends depends on the request:
   - take off, climb, wait, fly to a place, hover over something: end in the air there, without land().
   - land here: land(), which comes down right there, onto whatever is below. Land on something: go over it first.

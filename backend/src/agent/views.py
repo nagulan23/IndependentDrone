@@ -39,7 +39,7 @@ OPEN_QUESTION = re.compile(r'\s*(how|what|which|where|who|when|why)\b', re.I)
 def yes_or_no(question: str):
     """A model asks `judge` for sizes too, and then reports a "yes" as metres."""
     if OPEN_QUESTION.match(question):
-        raise ValueError(f'"{question}" is no yes-or-no question; take its top_m for how tall it is, size_m for how wide, north and east for where')
+        raise ValueError(f'"{question}" is no yes-or-no question; take its height_m for how tall it is, size_m for how wide, north and east for where')
 
 
 STRETCH = re.compile(r'(-?\d+(?:\.\d+)?)\s*(?:m\b|met(?:er|re)s?\b)?\s*(north|south|east|west)?')

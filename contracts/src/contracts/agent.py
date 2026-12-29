@@ -5,7 +5,7 @@ longitude never appear here.
 """
 from typing import Annotated, Any, Literal, NoReturn, Optional, Protocol, Union, runtime_checkable
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class Message(BaseModel):
@@ -62,11 +62,18 @@ class Sighting(Message):
     east: float
     up: float
     size_m: float
-    top_m: float
+    top_m: float  # the level of its top above the start
+    height_m: Optional[float] = None  # how tall it stands: above the ground at its foot; `top_m` when that ground was not seen
     photo: str  # the id of the photo it was seen in
     recess_m: Optional[float] = None  # how much further away its middle is than its edge
     cut_off: bool = False  # its box touches the edge of the picture
     seen_from: list[SeenFrom] = []
+
+    @model_validator(mode='after')
+    def _height_is_known(self):
+        if self.height_m is None:
+            self.height_m = self.top_m
+        return self
 
 
 class Verdict(Message):

@@ -103,6 +103,42 @@ def test_a_thin_or_sparse_thing_before_a_lawn_is_measured_where_it_stands_not_wh
     assert thing['distance'] == pytest.approx(where, abs=1.5) and thing['top_m'] > high / 2
 
 
+def hillside_scene(rise, where, high, thin, up=18.0, tilt=-30):
+    """Depth of a slope that rises `rise` m for every metre north, with a pole `high` m tall standing on it `where` m north of the camera."""
+    camera = look(up=up, tilt=tilt)
+    ys, xs = np.mgrid[0:H, 0:W]
+    start = np.array([camera.position.north, camera.position.east, camera.position.up])
+    aim = np.stack(to_world(camera, xs + .5, ys + .5, 1.0), -1) - start  # a ray for a depth of 1 along the camera's axis
+    ground = (rise * start[0] - start[2]) / (aim[..., 2] - rise * aim[..., 0])
+    depth = np.where((ground > 0) & (aim[..., 2] < rise * aim[..., 0]), ground, np.nan)
+    on_pole = (where - start[0]) / aim[..., 0]
+    place = start + on_pole[..., None] * aim
+    stands = (on_pole > 0) & (np.abs(place[..., 1]) <= thin / 2) & (place[..., 2] >= rise * where) & (place[..., 2] <= rise * where + high)
+    depth = np.where(stands & ~(depth < on_pole), on_pole, depth)
+    return camera, depth.astype(np.float32), rise * where, stands
+
+
+@pytest.mark.parametrize('rise', [0.0, .2, -.15])  # flat ground, a slope up the way the drone looks, and one down
+def test_the_height_of_a_thing_is_above_the_ground_it_stands_on_not_above_the_start(rise):
+    camera, depth, base, pole = hillside_scene(rise, 20, 8, .4)
+    x1, x2 = round(W / 2 - 4 * F / 20), round(W / 2 + 4 * F / 20)
+    rows = np.nonzero(pole.any(axis=1))[0]
+    box = (x1, rows.min() - 4, x2, rows.max() + 8)
+    thing = measure(camera, depth, box)
+    assert thing['top_m'] == pytest.approx(base + 8, abs=.7)  # above the start: it follows the ground
+    assert thing['height_m'] == pytest.approx(8, abs=.7)
+
+
+def test_the_height_is_the_top_when_the_ground_it_stands_on_was_not_seen():
+    depth = np.full((H, W), np.nan, np.float32)
+    box = box_at(1, -1, 5, 4, 12)
+    fill(depth, box_at(1, 0, .3, 2, 12), 12)
+    for i, distance in enumerate(np.linspace(9.8, 14.2, 12)):
+        fill(depth, box_at(-.8 + .33 * i, -1.5, .1, 1.5, 12), distance)
+    seen = measure(look(), depth, box)
+    assert seen['height_m'] == seen['top_m']
+
+
 def test_the_border_of_the_picture_cuts_things_off_and_the_unknown_has_no_place():
     assert measure(look(), wall(), (0, 100, 200, 300))['cut_off'] and measure(look(), wall(), (900, 500, 1279, 700))['cut_off']
     assert measure(look(), np.full((H, W), np.nan, np.float32), (100, 100, 200, 200)) is None
@@ -120,7 +156,7 @@ def test_boxes_of_one_thing_count_once():
 
 
 def seen(north, east, distance=8.0, size=.5, cut_off=False):
-    return {'north': north, 'east': east, 'up': 1.0, 'size_m': size, 'top_m': 1.2, 'recess_m': None, 'cut_off': cut_off, 'distance': distance}
+    return {'north': north, 'east': east, 'up': 1.0, 'size_m': size, 'top_m': 1.2, 'height_m': 1.2, 'recess_m': None, 'cut_off': cut_off, 'distance': distance}
 
 
 def test_two_views_of_one_thing_are_merged_and_two_things_in_one_photo_are_not():

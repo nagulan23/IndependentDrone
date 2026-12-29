@@ -68,7 +68,7 @@ def described(thing) -> str:
     if isinstance(thing, Photo):
         p = thing.position
         return f'a photo from {placed(p.north, p.east)}, {p.up:.1f} m up'
-    return f'{thing.label}, {placed(thing.north, thing.east)}, {thing.top_m:.1f} m tall, {thing.size_m:.1f} m across'
+    return f'{thing.label}, {placed(thing.north, thing.east)}, {thing.height_m:.1f} m tall, {thing.size_m:.1f} m across'
 
 
 def placed(north, east) -> str:
