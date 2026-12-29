@@ -33,7 +33,7 @@ export function stepTitle({ tool, args = {} }) {
   }
 }
 
-const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+export const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** One line on how a step is going or how it ended; empty when there is nothing to add. */
 export function stepDetail({ state, progress, result }) {
@@ -51,6 +51,7 @@ export function stepDetail({ state, progress, result }) {
   if (state !== 'running' || !progress) return '';
   if (progress.phase === 'preparing') return 'Climbing and pointing the camera';
   if (progress.phase === 'sweeping') return `Leg ${progress.waypoint} of ${progress.waypoints}, ${count(progress.seen ?? 0, 'thing')} seen so far`;
+  if (progress.phase === 'verifying') return 'Looking at the best ones from several sides';
   if (progress.phase === 'judging') return `Looking at picture ${Math.min(progress.judged + 1, progress.total)} of ${progress.total}`;
   return '';
 }

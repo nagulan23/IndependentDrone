@@ -5,25 +5,15 @@ and not the renderer: it sees collision shapes, meshes included, and nothing tha
 """
 import math
 
-import numpy as np
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import QoSProfile
 from sensor_msgs.msg import LaserScan, PointCloud2
 
 from drone_companion.altitude import VehiclePose
-from drone_companion.sim_lidar import ANGLE_DEG, COUNT, level_scan, RANGE_MAX, RANGE_MIN
+from drone_companion.sim_lidar import ANGLE_DEG, COUNT, level_scan, points_of, RANGE_MAX, RANGE_MIN
 
 MOUNT_UP_M = 0.25  # the lidar above the drone's middle (simulation/models/x500_companion)
-
-
-def points_of(msg):
-    """The x, y and z of a PointCloud2, N x 3."""
-    offset = {f.name: f.offset for f in msg.fields}
-    kind = np.dtype({'names': ['x', 'y', 'z'], 'formats': ['<f4'] * 3,
-                     'offsets': [offset[n] for n in 'xyz'], 'itemsize': msg.point_step})
-    cloud = np.frombuffer(msg.data, kind)
-    return np.stack([cloud['x'], cloud['y'], cloud['z']], axis=1)
 
 
 class SimLidarNode(Node):

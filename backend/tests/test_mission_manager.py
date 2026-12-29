@@ -1,5 +1,6 @@
 """The mission manager on a fake drone with recorded programs: plan, fly, ask, redecide, report, stop."""
 import asyncio
+import math
 import json
 import re
 
@@ -48,7 +49,16 @@ def jpeg():
     return out.getvalue()
 
 
-FILES = jpeg(), png(np.full((720, 1280), 8000, np.uint16))
+def lawn(up=6.0, tilt=20.0):
+    """The depth of open ground seen from `up` metres at `tilt` degrees down, with what stands 8 m away in front of it."""
+    below = math.sin(math.radians(tilt)) + (np.arange(720) + .5 - 360) / 1108.5 * math.cos(math.radians(tilt))
+    far = np.where(below > up / 30, up / np.maximum(below, up / 30), 0)
+    depth = np.repeat(far[:, None], 1280, axis=1)
+    depth[288:360, 256:384] = depth[288:360, 896:1024] = 8
+    return png((depth * 1000).astype(np.uint16))
+
+
+FILES = jpeg(), lawn()
 TWO = Seen(answer={'objects': [{'bbox_2d': [200, 400, 300, 500], 'label': 'car'}, {'bbox_2d': [700, 400, 800, 500], 'label': 'car'}]},
            likelihoods=[.9, .8])
 NONE = Seen(answer={'objects': []})

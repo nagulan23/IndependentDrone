@@ -12,13 +12,16 @@ from typing import get_args
 
 from contracts.gateway import Look
 
+from .verify import verify
+
 log = logging.getLogger('search')
 
 DRONE_COLOURS = ('red', 'orange', 'yellow', 'green', 'blue')
 
 
 async def search_area(drone, companion, ask=None, *, target=None, colour=None, area=None, altitude=None, look=None,
-                      pitch_deg=None, timeout=240.0, poll=1.0, settle=2.5, on_progress=lambda progress: None):
+                      pitch_deg=None, timeout=240.0, poll=1.0, settle=2.5, on_progress=lambda progress: None, service=None):
+    """With `service`, the drone service, the best candidates are looked at again from several sides."""
     altitude = 6 if altitude is None else altitude
     look = 'down' if look is None else look
     pitch_deg = 35 if pitch_deg is None else pitch_deg
@@ -63,6 +66,8 @@ async def search_area(drone, companion, ask=None, *, target=None, colour=None, a
         raise RuntimeError(f"Search failed: {status.get('reason')}")
     if target:
         candidates = await rank_candidates(companion, ask, target, candidates, on_progress)
+    if service and target and candidates and status['state'] == 'finished':
+        candidates = await look_again(drone, service, ask, target, candidates, on_progress)
     ended = {'blocked': 'SEARCH_BLOCKED', 'stopped': 'SEARCH_STOPPED'}.get(status['state'], 'SEARCH_FINISHED')
     return {'status': ended, 'reason': status.get('reason'), **({'target': target} if target else {}),
             'colour': colour, 'look': look, 'candidates': candidates}
@@ -81,6 +86,22 @@ def verdict(answer, likelihood):
     return 'likely' if likelihood >= LIKELY else 'unlikely'
 
 
+async def judge(ask, target, picture):
+    """What the vision model says about one picture."""
+    r = await ask(picture, f'Seen from a drone: is the main object in this picture a {target}?', want_box=False)
+    return {'verdict': verdict(r['answer'], r['likelihood']), 'answer': r['answer'],
+            'confidence': r['confidence'], 'likelihood': r['likelihood']}
+
+
+def unjudged(error):
+    return {'verdict': 'possible', 'answer': 'unsure', 'confidence': 0, 'likelihood': 0, 'error': str(error) or type(error).__name__}
+
+
+def likeliest_first(candidates):
+    """One that could not be judged goes before the clear noes, so nobody overlooks it."""
+    return sorted(candidates, reverse=True, key=lambda c: POSSIBLE if c['vision']['answer'] == 'unsure' else c['vision']['likelihood'])
+
+
 async def rank_candidates(companion, ask, target, candidates, on_progress=lambda progress: None):
     """Ask the vision model about each candidate's picture and put the likeliest first."""
     judged = []
@@ -92,25 +113,34 @@ async def rank_candidates(companion, ask, target, candidates, on_progress=lambda
     report()
     for candidate in candidates:  # one at a time: the Mac holds one model
         try:
-            image = await companion.candidate_crop(candidate['id'])
-            r = await ask(image, f'Seen from a drone: is the main object in this picture a {target}?', want_box=False)
-            vision = {'verdict': verdict(r['answer'], r['likelihood']), 'answer': r['answer'],
-                      'confidence': r['confidence'], 'likelihood': r['likelihood']}
+            vision = await judge(ask, target, await companion.candidate_crop(candidate['id']))
         except Exception as error:
-            vision = {'verdict': 'possible', 'answer': 'unsure', 'confidence': 0, 'likelihood': 0,
-                      'error': str(error) or type(error).__name__}
+            vision = unjudged(error)
         log.info('candidate %s: %s? %s (%s) %s', candidate['id'], target, vision['verdict'], vision['likelihood'],
                  vision.get('error', ''))
         judged.append({**candidate, 'vision': vision})
         report()
-    # One that could not be judged goes before the clear noes, so nobody overlooks it.
-    return sorted(judged, reverse=True,
-                  key=lambda c: POSSIBLE if c['vision']['answer'] == 'unsure' else c['vision']['likelihood'])
+    return likeliest_first(judged)
 
 
-async def confirm_candidate(drone, companion, id, altitude=6):
-    """Fly to a candidate and hover above it."""
-    candidates = await companion.search_candidates()
+async def look_again(drone, service, ask, target, candidates, on_progress):
+    """The best candidates from several sides: placed by all of what stands there, and judged by a close picture."""
+    async def judged(picture):
+        try:
+            return await judge(ask, target, picture)
+        except Exception as error:
+            return unjudged(error)
+
+    def report(now):
+        on_progress({'phase': 'verifying', 'verified': sum('views' in c for c in now), 'candidates': now})
+    report(candidates)
+    candidates = await verify(service, drone.hold, judged, candidates, on_change=report)
+    return likeliest_first(candidates)
+
+
+async def confirm_candidate(drone, companion, id, altitude=6, known=()):
+    """Fly to a candidate and hover above it. `known` are those of the last search, whose places were looked at again."""
+    candidates = list(known) or await companion.search_candidates()
     found = next((c for c in candidates if c['id'] == id), None)
     if not found:
         raise RuntimeError(f"No candidate {id}; there are {', '.join(str(c['id']) for c in candidates) or 'none'}")

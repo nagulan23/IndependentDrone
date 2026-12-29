@@ -312,9 +312,8 @@ THIRD += [
 ]
 IN_THE_AIR |= {'Touch down right where you are'}
 
-# Written before any model saw them, to be run only to measure a finished change. Never tune the rules or examples on these:
-# use the lists above for that. Once they have led to a change they are used up, and new ones are needed.
-UNSEEN = [
+# Unseen until 2026-12-29 as well; one of its failures was then fixed.
+THIRD += [
     ('Get up to 18 m please', climbs(18)),
     ('Head 16 m south at 7 m and remain there', goes(-16, 0, 7)),
     ('Descend and touch the ground here', lands(9, -6)),
@@ -339,6 +338,33 @@ UNSEEN = [
 ]
 IN_THE_AIR |= {'Descend and touch the ground here'}
 
+# Written on 2026-12-29 before the prompt change of phase 17, to be run only to measure a finished change. Never tune the rules or
+# examples on these: use the lists above for that. Once they have led to a change they are used up, and new ones are needed.
+UNSEEN = [
+    ('Ascend to 13 m', climbs(13)),
+    ('Go over to 24 m north and 7 m west, 10 m high, and hold there', goes(24, -7, 10)),
+    ('Come down where you are now', lands(9, -6)),
+    ('Has anybody seen my rucksack? Find it', finds('rucksack|backpack|bag')),
+    ('Where did the donkey go?', finds('donkey')),
+    ('Look for a red canoe around here', finds('canoe')),
+    ('How tall is the water tower?', measures('tower')),
+    ('How wide is the trailer? Fly back and land after that', both(says(r'\b1(\.0+)?\b', 'trailer'), ends_landed)),
+    ('Is the gate of the sheep pen shut?', both(says('open|closed|shut', 'gate|pen'), finds('gate|pen'))),
+    ('Is there a crack in the side of the silo?', both(looks('crack|silo'), finds('crack|silo'))),
+    ('Is there a drill between 9 and 21 m south and 2 to 15 m east?', searches(box(-21, -9, 2, 15), 'drill')),
+    ('Look for a watering can 7 to 19 m north and 6 to 18 m west from 5 m up', searches(box(7, 19, -18, -6), 'can', up=5)),
+    ('Count the beach chairs 5 to 20 m east and 4 to 18 m south', searches(box(-18, -4, 5, 20), 'chair')),
+    ('Search 12 to 25 m north and 5 m west to 8 m east for a lost phone holder, then come back and land',
+     both(searches(box(12, 25, -5, 8), 'phone|holder'), ends_landed)),
+    ('Stay over the green dinghy', hovers('dinghy|boat')),
+    ('Set down next to the campfire', lands_beside('campfire|fire')),
+    ('Run after the fox', says('track|follow|chase|run after', 'fox')),
+    ('Take a picture of the wind chime', both(photographs, looks('chime'))),
+    ('Order me a pizza', nothing),
+    ('Fly to 17 m south and 6 m east at 7 m, then return and land', both(passes(-17, 6, 7), ends_landed)),
+]
+IN_THE_AIR |= {'Come down where you are now'}
+
 # With no word about the end of the flight, the drone goes to what it found, asks there, and comes home unless told to stay.
 # Scored apart, so that the other numbers can be compared with those from before this was asked for (2026-12-28).
 SHOULD_ASK = {
@@ -347,8 +373,10 @@ SHOULD_ASK = {
     'What is the height of the lamp post?', *(s for (s, _) in THIRD if s.startswith(('Can you see', 'Scan', 'My umbrella'))),
     'Find my blue kite', 'Where is the ride-on mower?', 'I cannot find my dog, have a look around', 'How tall is the wind turbine?',
     'Is the cellar hatch shut?', *(s for (s, _) in THIRD if s.startswith(('Is there a hosepipe', 'Look for a pair', 'Count the hay'))),
+    'Has anybody seen my rucksack? Find it', 'Where did the donkey go?', 'Look for a red canoe around here', 'How tall is the water tower?',
+    'Is the gate of the sheep pen shut?', *(s for (s, _) in UNSEEN if s.startswith(('Is there', 'Look for a w', 'Count'))),
     'My hat blew away, please find it', 'Do you see a skateboard anywhere?', 'Show me where the bird bath is', 'What is the height of the statue?',
-    'Is the skylight open or closed?', *(s for (s, _) in UNSEEN if s.startswith(('Is there', 'Look for', 'Count'))),
+    'Is the skylight open or closed?', *(s for (s, _) in THIRD if s.startswith(('Is there a surfboard', 'Look for a tool', 'Count the traffic'))),
 }
 
 

@@ -1,19 +1,24 @@
-"""The camera of the drone service: takes a photo with its depth image and where the camera was."""
+"""The eyes of the drone service: a photo with its depth image and where the camera was, and the lidar's view all round."""
 import math
 import threading
 import time
 
 import numpy as np
 from rclpy.node import Node
-from sensor_msgs.msg import CameraInfo, Image
+from rclpy.qos import QoSProfile
+from sensor_msgs.msg import CameraInfo, Image, PointCloud2
 
 from drone_companion.altitude import VehiclePose
 from drone_companion.car_detection import yaw_of
 from drone_companion.height_estimation import quaternion_to_matrix
 from drone_companion.photos import depth_png, jpeg, Pairs, Store, Track
 from drone_companion.pictures import PICTURES
+from drone_companion.sim_lidar import points_of, scan_rows
 
 TIMEOUT_S = 10.0
+LIDAR_UP_M = 0.25      # above the drone's middle (simulation/models/x500_companion)
+SCAN_WAIT_S = 2.0      # how long a scan may take
+SCAN_FOR_S = 60.0      # the lidar is listened to after one was asked for; each new listener can hold up the others for half a second
 
 
 class PhotoNode(Node):
@@ -30,6 +35,7 @@ class PhotoNode(Node):
         self.wanted, self.taken = False, threading.Event()
         self.pairs, self.subscriptions_ = Pairs(), []
         self.problem = self.photo = None
+        self.lidar, self.last_scan, self.scan_wanted_at = None, None, -math.inf
         self.create_subscription(CameraInfo, '/camera/camera_info', lambda m: setattr(self, 'focal', m.k[0]), 10)
         self.create_timer(0.05, self.step)
 
@@ -53,6 +59,30 @@ class PhotoNode(Node):
             for subscription in self.subscriptions_:
                 self.destroy_subscription(subscription)
             self.subscriptions_ = []
+
+        listen = time.monotonic() - self.scan_wanted_at < SCAN_FOR_S
+        if listen and not self.lidar:
+            self.lidar = self.create_subscription(PointCloud2, '/lidar/points', self.on_points, QoSProfile(depth=1))
+        elif not listen and self.lidar:
+            self.destroy_subscription(self.lidar)
+            self.lidar = None
+
+    def on_points(self, cloud):
+        up, odometry = self.pose.height(), self.pose.odometry
+        if up is not None and cloud.height > 1:
+            self.last_scan = time.monotonic(), cloud, {
+                'position': {'north': float(odometry.position[0]), 'east': float(odometry.position[1]), 'up': up + LIDAR_UP_M},
+                'attitude': [float(v) for v in odometry.q], 'turning': math.degrees(float(odometry.angular_velocity[2]))}
+
+    def scan(self):
+        """What GET /scan answers, or a string that says why there is none. Never older than half a second."""
+        self.scan_wanted_at = began = time.monotonic()
+        while time.monotonic() - began < SCAN_WAIT_S:
+            taken, cloud, where = self.last_scan or (-math.inf, None, None)
+            if time.monotonic() - taken < .5:
+                return {**where, **scan_rows(points_of(cloud), cloud.height, cloud.width)}
+            time.sleep(.02)
+        return 'the lidar gives nothing'
 
     @staticmethod
     def heading(q, ahead):

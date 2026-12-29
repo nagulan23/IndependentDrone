@@ -106,7 +106,7 @@ class Budgets(Message):
     program_compute_s: float = 2
     program_memory_mb: int = 32
     skill_calls: int = 150
-    skill_call_s: float = 90
+    skill_call_s: float = 240
     programs: int = 8
     photos: int = 60
     questions: int = 4
@@ -161,7 +161,7 @@ class Skills(Protocol):
         """Come down and land where the drone is now. Nothing happens on the ground."""
 
     def go_to(self, point: Point, face: Optional[Point] = None) -> None:
-        """Fly to a point: climb first, then level, then down. With `face`, end with the camera aimed at that place."""
+        """Fly to a point, round what is in the way. With `face`, end with the camera aimed at that place."""
 
     def move(self, forward: float, right: float, up: float) -> None:
         """A short move in metres from here, relative to where the drone faces."""
@@ -393,6 +393,21 @@ class Look(Message):
     focal_px: float
 
 
+class Scan(Message):
+    """All round the drone, by its lidar: `rows` rings from `lowest` degrees up in steps of `row_step`, each of `columns`
+    distances from `first` degrees (positive is right of the nose) in steps of `column_step`, all as the drone leans."""
+    position: Point  # the lidar's
+    attitude: tuple[float, float, float, float]  # from forward, right, down to north, east, down: w, x, y, z
+    turning: float = 0  # degrees a second; while it turns fast the directions are off
+    rows: int
+    columns: int
+    lowest: float
+    row_step: float
+    first: float
+    column_step: float
+    ranges_cm: list[int]  # ring by ring; 0 is nothing within 30 m
+
+
 class ServiceError(Message):
     error: Literal['Blocked', 'LimitReached', 'Lost']
     reason: str
@@ -417,6 +432,7 @@ class DroneService(Protocol):
     async def look(self) -> Look: ...
     async def photo(self, photo_id: str) -> bytes: ...  # JPEG
     async def depth(self, photo_id: str) -> bytes: ...  # PNG, 16 bits, millimetres along the camera's axis, 0 is unknown
+    async def scan(self) -> Scan: ...
     async def state(self) -> State: ...
 
 

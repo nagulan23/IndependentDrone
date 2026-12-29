@@ -3,7 +3,7 @@ import asyncio
 from contextlib import asynccontextmanager
 import os
 
-from contracts.agent import AimAt, Blocked, Fly, LimitReached, Look, Lost, Move, ServiceError, State, TakeOff
+from contracts.agent import AimAt, Blocked, Fly, LimitReached, Look, Lost, Move, Scan, ServiceError, State, TakeOff
 import httpx
 
 ERRORS = {'Blocked': Blocked, 'LimitReached': LimitReached, 'Lost': Lost}
@@ -73,6 +73,9 @@ class DroneClient:
 
     async def depth(self, photo_id: str) -> bytes:
         return (await self._ask('GET', f'/photos/{photo_id}/depth.png')).content
+
+    async def scan(self) -> Scan:
+        return Scan.model_validate((await self._ask('GET', '/scan')).json())
 
     async def state(self) -> State:
         return State.model_validate((await self._ask('GET', '/state')).json())

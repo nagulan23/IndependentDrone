@@ -1,4 +1,4 @@
-"""The drone service (CONTRACT.md, "Drone service"): take off, land, move, aim, photos and state for the Mac, over HTTP on port 8100.
+"""The drone service (CONTRACT.md, "Drone service"): take off, land, move, aim, photos, lidar and state for the Mac, over HTTP on port 8100.
 
 It has no link to PX4. Every movement goes to the supervisor on this computer, which trims, refuses
 or stops it. A movement's request is answered when it has ended. Every request counts as a sign of
@@ -69,6 +69,11 @@ class DroneService:
         if (method, path) == ('GET', '/state'):
             flight = self.flight()
             return {k: flight[k] for k in ('battery_percent', 'minutes_left', 'flying', 'position', 'limits')}
+        if (method, path) == ('GET', '/scan'):
+            scan = self.camera.scan() if self.camera else 'the drone service runs without a lidar'
+            if isinstance(scan, str):
+                raise lost(scan)
+            return scan
         file = re.fullmatch(r'/photos/(\d+)(\.jpg|/depth\.png)', path)
         if method == 'GET' and file:
             data = self.camera and self.camera.store.get(*file.groups())

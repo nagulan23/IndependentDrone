@@ -349,7 +349,7 @@
      "type": "integer"
     },
     "skill_call_s": {
-     "default": 90,
+     "default": 240,
      "title": "Skill Call S",
      "type": "number"
     },
@@ -384,7 +384,7 @@
    "type": "object"
   },
   "Candidate": {
-   "description": "Something a sweep found. `vision` is there once the vision model has looked at it.",
+   "description": "Something a sweep found. `vision` is there once the vision model has looked at it, `views` and `size_m` once the drone\nhas looked at it again from that many sides; its place is then that of the whole thing.",
    "properties": {
     "crop": {
      "title": "Crop",
@@ -417,6 +417,30 @@
     "sightings": {
      "title": "Sightings",
      "type": "integer"
+    },
+    "size_m": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Size M"
+    },
+    "views": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Views"
     },
     "vision": {
      "anyOf": [
@@ -1826,6 +1850,84 @@
     }
    },
    "title": "Reply",
+   "type": "object"
+  },
+  "Scan": {
+   "additionalProperties": false,
+   "description": "All round the drone, by its lidar: `rows` rings from `lowest` degrees up in steps of `row_step`, each of `columns`\ndistances from `first` degrees (positive is right of the nose) in steps of `column_step`, all as the drone leans.",
+   "properties": {
+    "attitude": {
+     "maxItems": 4,
+     "minItems": 4,
+     "prefixItems": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "number"
+      },
+      {
+       "type": "number"
+      },
+      {
+       "type": "number"
+      }
+     ],
+     "title": "Attitude",
+     "type": "array"
+    },
+    "column_step": {
+     "title": "Column Step",
+     "type": "number"
+    },
+    "columns": {
+     "title": "Columns",
+     "type": "integer"
+    },
+    "first": {
+     "title": "First",
+     "type": "number"
+    },
+    "lowest": {
+     "title": "Lowest",
+     "type": "number"
+    },
+    "position": {
+     "$ref": "#/$defs/Point"
+    },
+    "ranges_cm": {
+     "items": {
+      "type": "integer"
+     },
+     "title": "Ranges Cm",
+     "type": "array"
+    },
+    "row_step": {
+     "title": "Row Step",
+     "type": "number"
+    },
+    "rows": {
+     "title": "Rows",
+     "type": "integer"
+    },
+    "turning": {
+     "default": 0,
+     "title": "Turning",
+     "type": "number"
+    }
+   },
+   "required": [
+    "position",
+    "attitude",
+    "rows",
+    "columns",
+    "lowest",
+    "row_step",
+    "first",
+    "column_step",
+    "ranges_cm"
+   ],
+   "title": "Scan",
    "type": "object"
   },
   "Search": {

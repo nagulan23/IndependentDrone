@@ -1,22 +1,32 @@
 """Every skill a program can call, done with the real drone and the real model (CONTRACT.md, "Skills").
 
-`checkpoint` and `done` are not here: the sandbox ends the program itself. Flying is the simple kind: straight legs that
-the supervisor watches. Climbing only through seen space and checks on the way come with phase 17.
+`checkpoint` and `done` are not here: the sandbox ends the program itself. `pilot.py` finds the way of every flight; what is
+here decides where to look from, and notices when a thing is no longer where it was seen.
 """
+import logging
+import math
 from collections.abc import Awaitable, Callable
 
 from contracts.agent import (
-    Aim, AimAt, Area, Blocked, Fly, Heading, LimitReached, Move, Photo, Point, Reply, Sighting, State, TakeOff, Tilt, View,
+    Aim, AimAt, Area, Blocked, Heading, LimitReached, Lost, Photo, Point, Reply, Sighting, State, TakeOff, Tilt, View,
 )
 import numpy as np
 
 from . import views
 from .eyes import Eyes
+from .pilot import Pilot
 from .sight import to_world
+from .space import CLEAR_M as KEEP_M
 
+log = logging.getLogger('runtime')
 LONGEST_WAIT_S = 120
-LANDING_STEP_M, CLEAR_M = .5, .5  # nothing known that is higher than the first may be below a landing, within the second
-SAME_PLACE_M = 1.0  # closer than this over the ground needs no climb first
+LANDING_STEP_M, BESIDE_LANDING_M = .5, .5  # nothing known that is higher than the first may be below a landing, within the second
+BESIDE_M = KEEP_M + .4  # between a view and the side of what it shows
+TOO_CLOSE_M = 4.0       # a thing nearer than this that does not fit into the photo is looked at again from farther away
+FARTHER, FARTHEST_M = 1.7, 15.0  # how much farther each time, and the most
+CHECK_EVERY_M = 5.0     # flown towards a thing between two looks at whether it is still there
+SAME_PLACE_M = 1.5      # a thing found this near to where it was is the same, and still there
+MOVED_M = 4.0           # up to here it has moved a little, and the view is moved with it
 
 
 async def nobody(question, options, wait_s):
@@ -30,6 +40,87 @@ class Runtime(Eyes):
                  ask: Callable[..., Awaitable[Reply]] = nobody):
         super().__init__(drone, model)
         self.tell, self.ask = tell, ask
+        self.pilot = Pilot(drone)
+
+    async def look(self) -> Photo:
+        photo = await super().look()
+        self.pilot.saw(self.looks[photo.id], self.depths[photo.id])
+        return photo
+
+    async def find(self, what: str, photo: Photo | None = None) -> list[Sighting]:
+        """With no photo given, something close by that does not fit into the picture is looked at again from farther away;
+        the drone then comes back to where it was."""
+        here = None if photo else (await self.drone.state()).position
+        found = await super().find(what, photo)
+        if not here or not found or self.looks[found[0].photo].tilt < -60:
+            return found
+        for thing in found:
+            if thing.cut_off and self._distance(thing) < TOO_CLOSE_M:
+                heading, tilt = self.looks[thing.photo].heading, self.looks[thing.photo].tilt
+                await self._whole(thing)
+                await self.pilot.fly(here)
+                await self.drone.aim(AimAt(heading=heading, tilt=tilt))
+                return [self.sightings.things[s.id] for s in found]
+        return found
+
+    def _distance(self, thing):
+        return self.sightings.best(thing.id)['distance']
+
+    async def _whole(self, thing: Sighting) -> Sighting:
+        """Back away along the side the drone is on until the thing fits into a photo; as good as it gets when it never does."""
+        for _ in range(3):
+            if not thing.cut_off:
+                break
+            here = (await self.drone.state()).position
+            north, east = here.north - thing.north, here.east - thing.east
+            level = math.hypot(north, east) or 1.0
+            far = min(max(level, self._distance(thing)) * FARTHER, FARTHEST_M)
+            if far < level + 1:
+                break
+            spot = Point(north=thing.north + north / level * far, east=thing.east + east / level * far, up=here.up)
+            try:
+                await self.pilot.fly(spot)
+            except (Blocked, LimitReached) as error:
+                log.info('cannot back away from "%s": %s', thing.label, error)
+                break
+            seen = await self._see_again(thing, MOVED_M)
+            if not seen:
+                break
+            thing = seen
+        return thing
+
+    async def _see_again(self, thing: Sighting, within: float) -> Sighting | None:
+        """Aim at where a thing was and find it there: the nearest one of its description."""
+        here = (await self.drone.state()).position
+        heading, tilt = views.aim_from(here, thing, 0)
+        await self.drone.aim(AimAt(heading=heading, tilt=max(-90.0, min(45.0, tilt))))
+        found = await super().find(thing.label, await self.look())
+        near = sorted((math.dist((s.north, s.east), (thing.north, thing.east)), s.id) for s in found)
+        return self.sightings.things[near[0][1]] if near and near[0][0] <= max(within, thing.size_m / 2) else None
+
+    def _still_there(self, thing: Sighting):
+        """A check for the pilot: whether the camera's depth, aimed at the thing, still ends there. Something nearer may hide
+        it; when the depth goes on behind it, the model looks, and `Lost` is raised when it does not find it."""
+        since = 0.0
+
+        async def check(flown):
+            nonlocal since
+            since += flown
+            here = (await self.drone.state()).position
+            away = math.dist((here.north, here.east, here.up), (thing.north, thing.east, thing.up))
+            if since < CHECK_EVERY_M or away > 25:
+                return
+            since = 0.0
+            look, depth = await self.pilot.depth_there(*views.aim_from(here, thing, 0))
+            middle = depth[look.height * 9 // 20:look.height * 11 // 20, look.width * 9 // 20:look.width * 11 // 20]
+            seen = float(np.median(np.where(np.isnan(middle), np.inf, middle)))
+            if seen > away + thing.size_m / 2 + 1.0 and not await self._see_again(thing, MOVED_M):
+                self._lost(thing)
+        return check
+
+    def _lost(self, thing):
+        self.sightings.forget(thing.id)  # or known() would send the drone there again
+        raise Lost(f'the {thing.label} is no longer where it was seen')
 
     async def take_off(self, height: float) -> None:
         await self.drone.take_off(TakeOff(up=height))
@@ -40,26 +131,21 @@ class Runtime(Eyes):
             return
         here = state.position
         for thing in self.sightings.known():
-            if thing.top_m > LANDING_STEP_M and np.hypot(thing.north - here.north, thing.east - here.east) < thing.size_m / 2 + CLEAR_M:
+            if thing.top_m > LANDING_STEP_M and np.hypot(thing.north - here.north, thing.east - here.east) < thing.size_m / 2 + BESIDE_LANDING_M:
                 raise Blocked(f'"{thing.label}" is below, {thing.top_m:.1f} m high; land beside it')
         await self.drone.land()
 
     async def go_to(self, point: Point, face: Point | None = None) -> None:
-        here = (await self.drone.state()).position
-        if np.hypot(point.north - here.north, point.east - here.east) > SAME_PLACE_M:
-            level = max(here.up, point.up)
-            if level > here.up + .5:
-                await self.drone.fly(Fly(point=here.model_copy(update={'up': level})))
-            if level > point.up + .5:
-                await self.drone.fly(Fly(point=point.model_copy(update={'up': level})))
-        if not face:
-            return await self.drone.fly(Fly(point=point))
-        heading, tilt = views.aim_from(point, face, 0)  # north at the top of a picture taken straight down
-        await self.drone.fly(Fly(point=point))
-        await self.drone.aim(AimAt(heading=heading, tilt=tilt))
+        await self.pilot.fly(point)
+        if face:
+            heading, tilt = views.aim_from((await self.drone.state()).position, face, 0)  # north at the top of a picture taken straight down
+            await self.drone.aim(AimAt(heading=heading, tilt=max(-90.0, min(45.0, tilt))))
 
     async def move(self, forward: float, right: float, up: float) -> None:
-        await self.drone.move(Move(forward=forward, right=right, up=up))
+        here, turn = (await self.drone.state()).position, await self.pilot.heading()
+        await self.pilot.fly(Point(north=here.north + forward * math.cos(turn) - right * math.sin(turn),
+                                   east=here.east + forward * math.sin(turn) + right * math.cos(turn), up=here.up + up))
+        await self.drone.aim(AimAt(heading=math.degrees(turn) % 360 % 360))
 
     async def aim(self, target: Aim) -> None:
         if isinstance(target, Heading):
@@ -67,14 +153,28 @@ class Runtime(Eyes):
         elif isinstance(target, Tilt):
             command = AimAt(tilt=target.degrees)
         elif isinstance(target, tuple):
-            command = AimAt(heading=target[0] % 360, tilt=target[1])
+            command = AimAt(heading=target[0] % 360 % 360, tilt=target[1])
         else:
             heading, tilt = views.aim_from((await self.drone.state()).position, target, 0)
             command = AimAt(heading=heading, tilt=tilt)
         await self.drone.aim(command)
 
     async def view_from(self, target: Sighting, distance: float, bearing: float, height: float) -> None:
-        await self.go_to(views.around(target, distance, bearing, height), Point(north=target.north, east=target.east, up=target.up))
+        known = target.id in self.sightings.things
+        if known:
+            target = await self._whole(target)
+        spot = views.around(target, max(distance, target.size_m / 2 + BESIDE_M), bearing, height)
+        await self.pilot.fly(spot, self._still_there(target) if known else None)
+        await self.go_to(spot, Point(north=target.north, east=target.east, up=target.up))
+        if not known:
+            return
+        seen = await self._see_again(target, MOVED_M) or await self._see_again(target, MOVED_M)
+        if not seen:
+            self._lost(target)
+        if seen.id != target.id and math.dist((seen.north, seen.east), (target.north, target.east)) > SAME_PLACE_M:
+            self.sightings.forget(target.id)
+            await self.go_to(views.around(seen, max(distance, seen.size_m / 2 + BESIDE_M), bearing, height),
+                             Point(north=seen.north, east=seen.east, up=seen.up))
 
     def area(self, sighting: Sighting | Area) -> Area:
         if isinstance(sighting, Area):
@@ -96,8 +196,11 @@ class Runtime(Eyes):
     async def sweep(self, area: Area | Sighting, object_size: float, height: float | None = None) -> list[View]:
         return views.sweep(self.area(area), object_size, (await self.drone.state()).limits, height)
 
-    def ring(self, target: Sighting, distance: float, heights: list[float], count: int) -> list[View]:
-        return views.ring(target, distance, heights, count)
+    async def ring(self, target: Sighting, distance: float, heights: list[float], count: int) -> list[View]:
+        """Its size is measured first if no photo shows it whole, because the views keep clear of its sides."""
+        if target.cut_off and target.id in self.sightings.things and (await self.drone.state()).flying:
+            target = await self._whole(target)
+        return views.ring(target, max(distance, target.size_m / 2 + BESIDE_M), heights, count)
 
     async def state(self) -> State:
         return await self.drone.state()

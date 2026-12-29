@@ -29,6 +29,7 @@ test('a measured height is the real result', () => {
 test('progress of a search', () => {
   assert.equal(stepDetail({ state: 'running', progress: { phase: 'sweeping', waypoint: 2, waypoints: 6, seen: 1 } }), 'Leg 2 of 6, 1 thing seen so far');
   assert.equal(stepDetail({ state: 'running', progress: { phase: 'judging', judged: 3, total: 3 } }), 'Looking at picture 3 of 3');
+  assert.equal(stepDetail({ state: 'running', progress: { phase: 'verifying', verified: 1 } }), 'Looking at the best ones from several sides');
   assert.equal(stepDetail({ state: 'stopped', progress: { phase: 'sweeping' } }), '');
 });
 

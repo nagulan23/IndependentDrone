@@ -4,7 +4,7 @@ import math
 import numpy as np
 import pytest
 
-from drone_companion.sim_lidar import COUNT, INF, level_scan
+from drone_companion.sim_lidar import COUNT, INF, level_scan, scan_rows
 
 RAD = math.radians
 AHEAD = COUNT // 2
@@ -75,3 +75,13 @@ def test_behind_and_out_of_range_is_not_seen():
 
 def test_no_points_is_a_clear_ring():
     assert level_scan(np.empty((0, 3)), attitude(), 5.0) == [INF] * COUNT
+
+
+def test_the_whole_view_runs_from_low_to_high_and_from_left_to_right():
+    points = np.full((2, 3, 3), np.inf)
+    points[0, 0] = (0, 5, -1)    # the lowest ring, on the left
+    points[1, 2] = (0, -.05, 0)   # nearer than the lidar measures
+    points[1, 1] = (12, 0, 7)
+    scan = scan_rows(points.reshape(-1, 3), 2, 3)
+    assert scan['ranges_cm'] == [0, 0, 510, 0, 1389, 0]  # the lidar's own columns run from right to left
+    assert (scan['lowest'], scan['row_step'], scan['first'], scan['column_step']) == (-30, 60, -135, 135)

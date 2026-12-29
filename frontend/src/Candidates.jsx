@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { place, verdict } from './describe.js';
+import { count, place, verdict } from './describe.js';
 
 const TONES = {
   likely: 'text-emerald-300', possible: 'text-amber-300', unlikely: 'text-zinc-400', none: 'text-zinc-400',
@@ -22,7 +22,7 @@ function Candidate({ candidate, search, rank, canGo, onGo }) {
         <span className={`font-medium ${TONES[tone]}`}>{rank && `${rank}. `}{label}</span>
         {percent && <span className="text-sm tabular-nums text-zinc-400">{percent}</span>}
       </p>
-      <p className="text-sm text-zinc-400">{place(candidate)}, seen {candidate.sightings} times</p>
+      <p className="text-sm text-zinc-400">{place(candidate)}, seen {candidate.sightings} times{candidate.views ? `, then from ${count(candidate.views, 'side')}` : ''}</p>
       <button
         type="button" disabled={!canGo} onClick={() => onGo(candidate.id)}
         className="mt-2 w-full rounded border border-zinc-700 px-3 py-2 text-sm hover:border-sky-400 hover:text-sky-300 disabled:cursor-not-allowed disabled:border-zinc-800 disabled:text-zinc-500"
@@ -37,7 +37,7 @@ function Candidate({ candidate, search, rank, canGo, onGo }) {
 export default function Candidates({ search, canGo, onGo }) {
   if (!search) return null;
   const { candidates, state } = search;
-  const over = !['preparing', 'sweeping', 'judging'].includes(state);
+  const over = !['preparing', 'sweeping', 'judging', 'verifying'].includes(state);
   return (
     <section aria-label="Search results" className="border-t border-zinc-800 pt-6">
       <h2 className="text-lg font-medium">Search for {search.target}</h2>

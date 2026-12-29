@@ -77,3 +77,16 @@ def test_takeoff_and_landing_go_to_the_supervisor():
     assert ('/take_off', {'up': 6.0}) in s.asked and ('/land', {}) in s.asked
     with pytest.raises(Failed):
         s.handle('POST', '/take_off', {})
+
+
+def test_a_scan_or_why_there_is_none():
+    s = Service()
+    with pytest.raises(Failed) as failed:
+        s.handle('GET', '/scan', None)
+    assert failed.value.status == 409 and 'without a lidar' in failed.value.body['reason']
+
+    class Camera:
+        def scan(self):
+            return {'rows': 1}
+    s.camera = Camera()
+    assert s.handle('GET', '/scan', None) == {'rows': 1}

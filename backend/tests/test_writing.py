@@ -8,8 +8,9 @@ from agent.runtime import Runtime
 from agent.sandbox import Sandbox
 from agent.views import aim_from, outline, rectangle, sweep
 from agent.writing import BLOCK, EXAMPLES, examples_for, first_summary, in_metres, next_summary, read_answer, write_program
+from box_world import BoxWorld
 from contracts.agent import Blocked, Decision, Heading, LimitReached, Limits, Point, Reply, Sighting, Skills, State, Tilt
-from contracts.fakes import FakeDroneService, FakeModel, FENCE
+from contracts.fakes import FakeModel, FENCE
 import numpy as np
 import pytest
 
@@ -78,30 +79,23 @@ def test_the_outline_of_a_lawn_leaves_out_the_shed_on_it():
     assert outline(norths, easts, np.full(norths.shape, np.nan)) is None
 
 
-class Drone(FakeDroneService):
-    def __init__(self):
-        super().__init__()
-        self.path = []
-
-    async def fly(self, command):
-        await super().fly(command)
-        self.path.append((self.position.north, self.position.east, self.position.up))
-
-
-async def test_flying_climbs_first_and_comes_down_last():
-    drone = Drone()
+async def test_flying_ends_at_the_place_and_looks_where_it_should():
+    drone = BoxWorld()
     runtime = Runtime(drone, FakeModel())
     assert isinstance(Rehearsal(LIMITS), Skills)
     await runtime.go_to(Point(north=10, east=0, up=12), Point(north=10, east=0, up=0))
-    assert drone.path == [(0, 0, 12), (10, 0, 12)] and drone.tilt == -90
+    assert drone.path[-1] == pytest.approx((10, 0, 12)) and drone.tilt == -90
     await runtime.go_to(Point(north=0, east=0, up=4))
-    assert drone.path[2:] == [(0, 0, 12), (0, 0, 4)]
+    assert drone.path[-1] == pytest.approx((0, 0, 4))
     await runtime.view_from(THING, 5, 90, 1)
-    assert drone.path[-1] == pytest.approx((10, 5, 1.5)) and (drone.heading, drone.tilt) == pytest.approx((270, 0))
+    assert drone.path[-1] == pytest.approx((10, 5, 1.8)) and (drone.heading, drone.tilt) == pytest.approx((270, math.degrees(math.atan2(-.8, 5))))
+    await runtime.aim(Heading(degrees=90))
+    await runtime.move(2, 1, 0)
+    assert drone.path[-1] == pytest.approx((9, 7, 1.8)) and drone.heading == pytest.approx(90)
 
 
 async def test_every_way_to_aim():
-    drone = Drone()
+    drone = BoxWorld()
     runtime = Runtime(drone, FakeModel())
     for target, now in ((Heading(degrees=90), (90, 0)), (Tilt(degrees=-30), (90, -30)), ((-10, -5), (350, -5)),
                         (THING, (0, math.degrees(math.atan2(-4, 10))))):
@@ -110,7 +104,7 @@ async def test_every_way_to_aim():
 
 
 async def test_a_program_flies_the_real_skills(sandbox):
-    drone, said = Drone(), []
+    drone, said = BoxWorld(), []
 
     async def ask(question, options, wait_s):
         said.append((question, options, wait_s))
@@ -125,7 +119,7 @@ done(f"{len(views)} {reply.choice}", [], [])
 '''
     result = await sandbox.run(program, Runtime(drone, FakeModel(), tell=said.append, ask=ask))
     assert result.event.note == '1 right' and said == ['half way', ('Which?', ['left', 'right'], 120)]
-    assert drone.position.north == 10
+    assert drone.position.north == pytest.approx(10)
 
 
 async def test_the_worked_examples_are_fit_to_fly(sandbox):
@@ -190,7 +184,7 @@ async def test_the_model_is_asked_for_a_program(fake_ollama):
 
 
 async def test_the_program_takes_off_and_lands_itself(sandbox):
-    drone = Drone()
+    drone = BoxWorld()
     drone.flying, drone.position = False, Point(north=0, east=0, up=0)
     result = await sandbox.run('take_off(4)\nhigh = state().position.up\nland()\ndone(f"{high} {state().flying}", [], [])', Runtime(drone, FakeModel()))
     assert result.event.note == '4.0 False' and drone.position.up == 0
@@ -240,7 +234,7 @@ def test_an_area_with_its_directions_the_other_way_round():
 
 
 async def test_the_drone_does_not_land_on_something_tall():
-    runtime = Runtime(Drone(), FakeModel())
+    runtime = Runtime(BoxWorld(), FakeModel())
     runtime.sightings.known = lambda what=None: [THING.model_copy(update={'north': 0})]
     with pytest.raises(Blocked, match='land beside it'):
         await runtime.land()
