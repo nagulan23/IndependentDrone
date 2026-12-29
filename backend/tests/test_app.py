@@ -8,8 +8,11 @@ import json
 from pathlib import Path
 import socket
 
+from agent.manager import MissionManager
 from conftest import http_server
-from contracts import gateway as api
+from contracts import agent as agent_api, gateway as api
+from contracts.agent import Decision
+from contracts.fakes import FakeDroneService, FakeModel
 from fake_px4 import FakePx4, HOME
 from gateway.app import create_app
 from gateway.companion import CompanionClient
@@ -69,13 +72,13 @@ class Companion:
 
 
 class World:
-    def __init__(self, http, address, px4, companion):
-        self.http, self.address, self.px4, self.companion = http, address, px4, companion
+    def __init__(self, http, address, px4, companion, model):
+        self.http, self.address, self.px4, self.companion, self.model = http, address, px4, companion, model
 
     async def call(self, method, path, body=None, status=200):
         res = await self.http.request(method, path, json=body)
         assert res.status_code == status, res.text
-        return api.Error(**res.json()).error if status != 200 else res.json()
+        return api.Error(**res.json()).error if status >= 400 else res.json()
 
     def get(self, path, status=200):
         return self.call('GET', path, None, status)
@@ -88,22 +91,22 @@ class World:
 
 
 @pytest.fixture
-async def world(monkeypatch):
+async def world(monkeypatch, tmp_path):
     monkeypatch.setenv('OLLAMA_HOST', 'http://127.0.0.1:1')
     port, link = free_port(socket.SOCK_STREAM), free_port(socket.SOCK_DGRAM)
-    nodes, px4 = Companion(), FakePx4()
+    nodes, px4, model = Companion(), FakePx4(), FakeModel()
     with http_server(nodes) as url:
         drone = DroneController(f'udp://127.0.0.1:{link}')
         companion = CompanionClient(url, pad_url=url, car_url=url, guard_url=url, search_url=url, video_url=url, poll=0.01)
         server = uvicorn.Server(uvicorn.Config(
-            create_app(drone, companion), host='127.0.0.1', port=port, log_config=None, timeout_graceful_shutdown=1))
+            create_app(drone, companion, lambda **more: MissionManager(FakeDroneService(), model, folder=tmp_path, **more)), host='127.0.0.1', port=port, log_config=None, timeout_graceful_shutdown=1))
         running = asyncio.create_task(server.serve())
         while not server.started:
             await asyncio.sleep(0.005)
         stop = await px4.start(link)
         address = f'127.0.0.1:{port}'
         async with httpx.AsyncClient(base_url=f'http://{address}', timeout=20, trust_env=False) as http:
-            world = World(http, address, px4, nodes)
+            world = World(http, address, px4, nodes, model)
             assert (await world.post('/api/drone/connect', {'timeoutMs': 3000}))['success']
             yield world
         stop()
@@ -262,3 +265,59 @@ async def test_a_model_that_cannot_be_reached_is_not_the_callers_mistake(world):
 async def test_the_ground_station_heartbeat_keeps_going(world):
     await asyncio.sleep(1.2)
     assert world.px4.ground_station_beats >= 1
+
+
+ASKS = 'reply = ask_user("Shall I come back?", ["Come back", "Stay here"])\ndone(f"You said {reply.choice}.", [], [])\n'
+
+
+async def heard(ws, kind, reached=lambda data: True):
+    async with asyncio.timeout(5):
+        while True:
+            message = json.loads(await ws.recv())
+            if message['type'] == kind and reached(message['data']):
+                (agent_api.AgentUpdate if kind == 'AGENT_UPDATE' else agent_api.Ask)(**message)
+                return message['data']
+
+
+async def test_a_mission_in_words_is_flown_asked_about_and_reported(world):
+    world.model.answers['decide'] = [Decision(description='I ask.', program=ASKS)]
+    async with websockets.connect(f'ws://{world.address}/ws') as ws:
+        started = await world.post('/api/agent/mission', {'request': 'ask me'}, 202)
+        assert (await heard(ws, 'ASK'))['options'][1]['label'] == 'Stay here'
+        async with websockets.connect(f'ws://{world.address}/ws') as late:
+            assert (await heard(late, 'ASK'))['question'] == 'Shall I come back?'
+        assert 'busy' in await world.post('/api/agent/mission', {'request': 'again'}, 409)
+        assert 'busy' in await world.post('/api/drone/takeoff', status=409)
+        await world.post('/api/agent/reply', {'id': started['id'], 'text': 'Stay here'})
+        ended = await heard(ws, 'AGENT_UPDATE', lambda data: data['ended_at'])
+    assert ended['report'].splitlines()[1] == 'You said Stay here.'
+    report = await world.get(f'/api/agent/missions/{started["id"]}/report')
+    assert agent_api.MissionReport(**report).text.startswith('You said Stay here.')
+    await world.get('/api/agent/missions/99/report', 404)
+    await world.get('/api/agent/photos/1-1.jpg', 404)
+    await world.post('/api/agent/reply', {'id': started['id'], 'text': 'x'}, 409)
+    await world.post('/api/agent/mission', {'request': ' '}, 400)
+
+
+@pytest.mark.parametrize('press, words, command', [
+    ('/api/drone/stop', None, 'DO_SET_MODE'), ('/api/drone/land', None, 'NAV_LAND'), ('/api/drone/rtl', None, 'NAV_RETURN_TO_LAUNCH'),
+    (None, 'Stop!', 'DO_SET_MODE'), (None, 'come home', 'NAV_RETURN_TO_LAUNCH')])
+async def test_the_operator_ends_a_mission_without_the_model(world, press, words, command):
+    world.model.answers['decide'] = [Decision(description='I ask.', program=ASKS)]
+    async with websockets.connect(f'ws://{world.address}/ws') as ws:
+        id = (await world.post('/api/agent/mission', {'request': 'ask me'}, 202))['id']
+        await heard(ws, 'ASK')
+        asked = len(world.model.asked)
+        await (world.post(press) if press else world.post('/api/agent/reply', {'id': id, 'text': words}))
+        assert (await heard(ws, 'AGENT_UPDATE', lambda data: data['ended_at']))['state'] == 'stopped'
+    assert world.names() == [command] and len(world.model.asked) == asked
+
+
+async def test_come_back_answers_the_question_when_it_is_an_option(world):
+    world.model.answers['decide'] = [Decision(description='I ask.', program=ASKS)]
+    async with websockets.connect(f'ws://{world.address}/ws') as ws:
+        id = (await world.post('/api/agent/mission', {'request': 'ask me'}, 202))['id']
+        await heard(ws, 'ASK')
+        await world.post('/api/agent/reply', {'id': id, 'text': 'come back'})
+        assert (await heard(ws, 'AGENT_UPDATE', lambda data: data['ended_at']))['state'] == 'done'
+    assert world.names() == []

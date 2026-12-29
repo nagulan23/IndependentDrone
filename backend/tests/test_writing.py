@@ -7,7 +7,7 @@ from agent.rehearsal import problems, Rehearsal, rehearse
 from agent.runtime import Runtime
 from agent.sandbox import Sandbox
 from agent.views import aim_from, outline, rectangle, sweep
-from agent.writing import BLOCK, EXAMPLES, examples_for, first_summary, in_metres, read_answer, write_program
+from agent.writing import BLOCK, EXAMPLES, examples_for, first_summary, in_metres, next_summary, read_answer, write_program
 from contracts.agent import Blocked, Decision, Heading, LimitReached, Limits, Point, Reply, Sighting, Skills, State, Tilt
 from contracts.fakes import FakeDroneService, FakeModel, FENCE
 import numpy as np
@@ -311,3 +311,55 @@ def test_the_examples_fit_a_drone_in_the_air_and_the_ending_asked_for():
 def test_a_request_that_is_no_job_is_shown_that_example_last():
     shown = examples_for('Request: What is the weather like today?\nThe drone is on the ground at its start.')
     assert shown.rindex('Request: Water the flowers.') == shown.rindex('Request: ')
+
+
+async def test_what_was_found_before_is_known_from_the_start(sandbox):
+    program = 'cars = known("box")\ngo_to(Point(north=cars[0].north, east=cars[0].east, up=8))\ndone("I am there", cars, [])'
+    assert 'always empty' in problems(await rehearse(sandbox, program, LIMITS, AIR))[0]
+    assert problems(await rehearse(sandbox, program, LIMITS, AIR, [THING])) == []
+    assert 'always empty' in ''.join(problems(await rehearse(sandbox, program.replace('"box"', '"dog"'), LIMITS, AIR, [THING])))
+
+
+def test_a_later_summary_says_what_is_known_and_shows_how_to_use_it():
+    summary = next_summary('Fly to the box again', AIR, known=[THING, THING.model_copy(update={'id': 2, 'north': -3})],
+                           before=['find a box'], programs=['It looked for a box. Ended: done.'], last='blocked: a wall', left='5 programs')
+    assert summary.startswith('Request: Fly to the box again\nThe drone is already flying')
+    assert 'known("box"): 2' in summary and '10 m north' in summary and '3 m south' in summary and 'a wall' in summary
+    shown = examples_for(summary)
+    assert shown.count('Request: ') == 2 and 'known(' in shown.split('Request: ')[-1] and 'take_off' not in shown
+
+
+def test_a_lost_thing_of_the_users_own_shows_the_example_that_asks_which():
+    assert 'Which one' in examples_for('Request: I lost my red toy car. Find it.\nThe drone is on the ground at its start.')
+
+
+@pytest.mark.parametrize('body, after, wrong', [
+    ('    cars = find("car")\n', 'if cars:\n    x = cars[0]\n', True),
+    ('    cars = find("car")\n    if cars:\n        break\n', 'if cars:\n    x = cars[0]\n', False),
+    ('    cars = find("car")\n', 'cars = known("car")\nif cars:\n    x = cars[0]\n', False),
+    ('    find("car")\n', 'cars = known("car")\n', False),
+    ('    cars = find("car")\n    n = len(cars)\n', 'x = 1\n', False)])
+async def test_only_the_last_photo_of_a_turn_is_kept(sandbox, body, after, wrong):
+    program = f'take_off(5)\ncars = []\nfor h in range(0, 360, 90):\n    aim((h, -15))\n{body}{after}land()\ndone("x", [], [])\n'
+    written = await write_program(FakeModel([Decision(description='x', program=program)] * 3), sandbox, 'Request: x', GROUND)
+    assert bool([w for _, tries in written.tries for w in tries if 'last photo' in w]) == wrong
+
+
+@pytest.mark.parametrize('request_, about', [('Fly to the box again', True), ('Now the other one', True), ('Find the blue ball', False),
+                                             ('Go over to the blue ball and tell me how big it is', False)])
+def test_the_known_example_is_shown_only_for_things_that_are_known(request_, about):
+    summary = next_summary(request_, AIR, known=[THING], before=['find a box'])
+    assert ('the other haystack and' in examples_for(summary)) == ('known(' in summary) == about
+
+
+async def test_a_program_may_look_in_known_first_and_then_search(sandbox):
+    program = 'cars = known("car")\nif not cars:\n    aim((0, -10))\n    cars = find("car")\ndone("x", cars, [])'
+    assert problems(await rehearse(sandbox, program, LIMITS, AIR)) == []
+
+
+@pytest.mark.parametrize('said, meant', [
+    ('It is 17 m north and -9 m east of the start.', 'It is 17 m north and 9 m west of the start.'), ('-3.5 m north, 2 m east', '3.5 m south, 2 m east'),
+    ('-0 m north and 4 m east', '0 m north and 4 m east'), ('Tilted -9 degrees', 'Tilted -9 degrees')])
+def test_directions_are_said_without_minus_signs(said, meant):
+    from agent.report import without_minus
+    assert without_minus(said) == meant

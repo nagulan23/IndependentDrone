@@ -153,7 +153,7 @@ class Sandbox:
         return ended('checkpoint', 'the program ended without done() or checkpoint()')
 
     async def _call(self, skill, given):
-        seconds = given['wait_s'] + 10 if 'wait_s' in given else self.budgets.skill_call_s
+        seconds = given['wait_s'] + 60 if 'wait_s' in given else self.budgets.skill_call_s  # the model may still be reading the answer
         try:
             async with asyncio.timeout(seconds):
                 answer = skill(**given)

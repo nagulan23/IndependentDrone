@@ -1,13 +1,14 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Check, CircleDashed, Hand, Home, Loader2, PlaneLanding, PlaneTakeoff, X } from 'lucide-react';
+import AgentMission from './AgentMission.jsx';
 import Candidates from './Candidates.jsx';
 import LiveVideo from './LiveVideo.jsx';
-import { guardText, reading, stepDetail, stepTitle } from './describe.js';
+import { guardText, reading, reportParts, stepDetail, stepTitle } from './describe.js';
 import { useBackend, useCommand, useHistory } from './useBackend.js';
 
 const EXAMPLES = [
-  'Take off to 5 meters and measure the tree',
-  'Take off to 8 meters, then find the white van. Search the area from 15 to 35 m north and from 5 m west to 25 m east at 8 meters.',
+  'I lost my red toy car. Look for it from 11 to 19 m north and from 1 to 10 m east.',
+  'How tall is the tree in front of you?',
 ];
 const STATE_ICONS = {
   waiting: <CircleDashed className="h-4 w-4 text-zinc-600" />,
@@ -72,22 +73,30 @@ function Override({ icon: Icon, children, className, ...props }) {
 }
 
 export default function App() {
-  const { online, drone, guard, mission, search } = useBackend();
-  const history = useHistory(mission);
+  const { online, drone, guard, mission, search, agent } = useBackend();
+  // Two kinds of task: missions in words, and single steps from the buttons. The page shows the later one.
+  const inWords = agent.mission && agent.mission.started_at >= (mission?.startedAt ?? 0);
+  const latest = useMemo(() => (inWords
+    ? { startedAt: agent.mission.started_at, state: agent.mission.state, prompt: agent.mission.request, detail: reportParts(agent.mission.report)?.text }
+    : mission && { startedAt: mission.startedAt, state: mission.state, prompt: mission.prompt, detail: mission.steps.map(stepDetail).filter(Boolean).at(-1) }
+  ), [inWords, agent.mission, mission]);
+  const history = useHistory(latest);
   const { problem, send, dismiss } = useCommand();
   const [prompt, setPrompt] = useState('');
 
-  const busy = Boolean(mission && !mission.endedAt);
+  const talking = Boolean(agent.mission && !agent.mission.ended_at); // what is typed now goes to the running mission
+  const stepping = Boolean(mission && !mission.endedAt);
+  const busy = talking || stepping;
   const flying = Boolean(drone?.isArmed);
-  const canSend = Boolean(drone) && !busy && prompt.trim() !== '';
+  const canSend = Boolean(drone) && !stepping && prompt.trim() !== '';
   const link = !online ? ['bg-red-400', 'Backend not reachable'] : drone ? ['bg-emerald-400', 'Drone connected'] : ['bg-amber-400', 'Waiting for the drone'];
 
-  const submit = (event) => {
+  const answer = (text) => send('/api/agent/reply', { id: agent.mission.id, text });
+  const submit = async (event) => {
     event.preventDefault();
     if (!canSend) return;
-    // The reply comes only when the task is over; progress arrives over the WebSocket meanwhile.
-    send('/api/ai/dispatch', { prompt: prompt.trim() });
-    setPrompt('');
+    const text = prompt.trim();
+    if (await (talking ? answer(text) : send('/api/agent/mission', { request: text }))) setPrompt('');
   };
 
   return (
@@ -120,16 +129,16 @@ export default function App() {
 
           <div className="space-y-8">
             <form onSubmit={submit}>
-              <label htmlFor="prompt" className="text-lg font-medium">What should the drone do?</label>
+              <label htmlFor="prompt" className="text-lg font-medium">{agent.question ? 'Your answer, or something new to do' : talking ? 'Tell the drone something new' : 'What should the drone do?'}</label>
               <textarea
                 id="prompt" rows="4" value={prompt} onChange={(e) => setPrompt(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) submit(e); }}
                 className="mt-3 w-full resize-y rounded-md border border-zinc-700 bg-zinc-900 p-3 focus:border-sky-400 focus:outline-none"
               />
               <button type="submit" disabled={!canSend} className="mt-2 w-full rounded-md bg-sky-500 py-2.5 font-medium text-zinc-950 hover:bg-sky-400 disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-500">
-                {busy ? 'Busy with the task below' : 'Send'}
+                {stepping ? 'Busy with the task below' : 'Send'}
               </button>
-              {!mission && (
+              {!latest && (
                 <div className="mt-4 space-y-2 text-sm">
                   <p className="text-zinc-400">For example:</p>
                   {EXAMPLES.map((e) => (
@@ -141,7 +150,7 @@ export default function App() {
 
             <section aria-label="Task">
               <h2 className="mb-2 text-lg font-medium">Task</h2>
-              <Mission mission={mission} />
+              {inWords ? <AgentMission mission={agent.mission} question={agent.question} onAnswer={answer} /> : <Mission mission={mission} />}
             </section>
 
             {history.length > 0 && (
@@ -153,7 +162,7 @@ export default function App() {
                       <span className="mt-0.5" title={m.state}>{STATE_ICONS[m.state]}</span>
                       <span className="text-zinc-400">
                         {m.prompt}
-                        {m.steps.map(stepDetail).filter(Boolean).slice(-1).map((d) => <span key={d} className="block text-zinc-500">{d}</span>)}
+                        {m.detail && <span className="block text-zinc-500">{m.detail}</span>}
                       </span>
                     </li>
                   ))}

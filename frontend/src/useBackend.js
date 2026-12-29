@@ -23,6 +23,7 @@ export function useBackend() {
   const [online, setOnline] = useState(false);
   const [telemetry, setTelemetry] = useState(null);
   const [{ mission, search }, setState] = useState({ mission: null, search: null });
+  const [agent, setAgent] = useState({ mission: null, question: null });
   const [guard, setGuard] = useState(null);
 
   useEffect(() => {
@@ -33,7 +34,12 @@ export function useBackend() {
       ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
       ws.onmessage = ({ data }) => {
         const message = JSON.parse(data);
-        if (message.type === 'CONNECTED') setOnline(true);
+        if (message.type === 'CONNECTED') {
+          setOnline(true);
+          setAgent({ mission: null, question: null }); // what is still going on follows at once
+        } else if (message.type === 'AGENT_UPDATE') {
+          setAgent((a) => ({ mission: message.data, question: message.data.state === 'asking' ? a.question : null }));
+        } else if (message.type === 'ASK') setAgent((a) => ({ ...a, question: message.data }));
         else if (message.type === 'TELEMETRY_UPDATE') setTelemetry(message.data);
         else if (message.type === 'MISSION_UPDATE') setState(message.data);
       };
@@ -62,10 +68,10 @@ export function useBackend() {
   }, []);
 
   const drone = online && telemetry?.connected ? telemetry : null;
-  return { online, drone, guard, mission, search };
+  return { online, drone, guard, mission, search, agent };
 }
 
-/** Finished missions seen by this page, newest first. */
+/** Finished tasks seen by this page, newest first; `mission` is the present one, with at least `startedAt`. */
 export function useHistory(mission) {
   const [history, setHistory] = useState([]);
   const last = useRef(null);

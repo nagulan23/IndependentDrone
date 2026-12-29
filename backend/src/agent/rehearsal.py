@@ -18,11 +18,13 @@ SAME_LOOKS = 3  # finds of one thing with the same aim from one place
 
 class Rehearsal(FakeSkills):
 
-    def __init__(self, limits: Limits, things=(), start: State | None = None, answers: int | None = None):
+    def __init__(self, limits: Limits, things=(), start: State | None = None, answers: int | None = None,
+                 known=()):
         super().__init__(things, budgets=Budgets(skill_calls=10 ** 6))  # the sandbox counts
         self.limits, self.answers = limits, answers
         self.position = start.position if start else Point(north=0, east=0, up=0)
         self.flying = bool(start and start.flying)
+        self.seen = list(known)  # what the mission had found before this program
         self.asked_too_early = None  # what known() was asked for before anything was looked for
         self.asked_at = []  # where the drone was at each question
         self.searched = []  # (what, from where, which way, tilt) of each find
@@ -80,7 +82,7 @@ class Rehearsal(FakeSkills):
         return super().find(what, photo)
 
     def known(self, what: str | None = None) -> list[Sighting]:
-        if not self.searched:
+        if not self.searched and not any(what in (None, s.label) for s in self.seen):
             self.asked_too_early = self.asked_too_early or what or ''
         return super().known(what)
 
@@ -117,11 +119,11 @@ CASES = {'there is nothing to find': (0, None), 'there is one thing to find': (1
          'there are three and the user picks the first answer': (3, 0), 'there are three and the user picks the last answer': (3, -1)}
 
 
-async def rehearse(sandbox, program: str, limits: Limits, start: State | None = None) -> list[tuple[str, Rehearsal, ProgramResult]]:
+async def rehearse(sandbox, program: str, limits: Limits, start: State | None = None, known=()) -> list[tuple[str, Rehearsal, ProgramResult]]:
     """Each case with the stand-in as the program left it and how the program ended."""
     out = []
     for case, (count, answers) in CASES.items():
-        drone = Rehearsal(limits, THINGS[:count], start, answers)
+        drone = Rehearsal(limits, THINGS[:count], start, answers, known)
         out.append((case, drone, await sandbox.run(program, drone)))
     return out
 
@@ -140,7 +142,7 @@ def problems(rehearsals) -> list[str]:
                              'aiming in between, so every photo shows the same' + (
                                  '; in the loop over the views, call go_to(view.point, view.aim) before find()'
                                  if any(call.skill in ('sweep', 'ring') for call in result.calls) else ''), case)
-        if drone.asked_too_early is not None:
+        if drone.asked_too_early is not None and drone.asked_too_early not in {what for what, *_ in drone.searched}:
             found.setdefault(f'known("{drone.asked_too_early}") is always empty before a find(): turn round and look for it with '
                              'find() first', case)
         if len(drone.searched) > MOST_VIEWS:

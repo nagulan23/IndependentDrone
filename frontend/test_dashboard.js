@@ -36,7 +36,8 @@ runCheck(async () => {
   }
   const text = (id) => page.getByTestId(id).innerText();
   const mission = (state, timeout) => page.locator(`[data-testid=mission][data-state=${state}]`).waitFor({ timeout });
-  const send = async (words) => { await page.getByLabel('What should the drone do?').fill(words); await page.getByRole('button', { name: 'Send' }).click(); };
+  // The page's own box starts missions in words (phase 16 checks those). This is the older way, in steps, whose results the page still shows.
+  const send = async (prompt) => { api('POST', '/api/ai/dispatch', { prompt }).catch(() => {}); await sleep(300); };
   const press = (name) => page.getByRole('button', { name, exact: true }).click();
 
   // 1. Real telemetry and moving video, before anything flies.

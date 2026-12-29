@@ -1,4 +1,4 @@
-"""The one local model (CONTRACT.md, "Model interface"). `see` and `decide` are built; `write` comes with phase 16."""
+"""The one local model (CONTRACT.md, "Model interface")."""
 import base64
 import json
 import math
@@ -9,6 +9,8 @@ from contracts.agent import Decision, Seen
 from gateway.ollama import chat, held_gb, unload
 import httpx
 
+from .answers import CHOOSE, CHOOSE_SCHEMA, meant
+from .report import WRITE
 from .writing import instructions, read_answer
 
 # Enough for a photo (about 900 tokens), the question and the answer. The 4B takes 4.3 GB with it and 7.2 GB with 8192,
@@ -71,3 +73,19 @@ class LocalModel:
             return Seen(answer=json.loads(text), likelihoods=likelihoods(logprobs))
         except ValueError:
             raise RuntimeError(f'{self.name} did not finish its answer: {text[-80:]!r}') from None
+
+    async def _say(self, prompt, **options):
+        began = time.monotonic()
+        text, _ = await chat(self.name, prompt, think=False, context=CONTEXT, **options)
+        self.seconds.append(time.monotonic() - began)
+        await self._stay_small()
+        return text
+
+    async def write(self, record: str) -> str:
+        """The report of a mission, from its record; its first line is the answer in a word or two."""
+        return await self._say(record, system=WRITE, max_tokens=250)
+
+    async def choose(self, question: str, options: list[str], text: str) -> int | str:
+        """Which option the user's words mean, from 1; 'new' for a new command, 'unclear' for neither."""
+        return meant(await self._say(CHOOSE.format(question=question, text=text, options='\n'.join(
+            f'{n}. {o}' for n, o in enumerate(options, 1))), format=CHOOSE_SCHEMA(len(options)), max_tokens=30))
