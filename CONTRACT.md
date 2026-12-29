@@ -228,9 +228,9 @@ view_from(target: Sighting, distance: float, bearing: float, height: float) -> N
 look() -> Photo
 find(what: str, photo: Photo | None = None) -> list[Sighting]
 judge(question: str, about: Photo | Sighting) -> Verdict
-area(sighting: Sighting) -> Area
+area(target: Sighting | Area) -> Area
 rectangle(north_south: str, east_west: str) -> Area   # the user's words: rectangle("30 to 10 m south", "5 m west to 12 m east")
-sweep(area: Area, object_size: float, height: float | None = None) -> list[View]
+sweep(area: Area | Sighting, object_size: float, height: float | None = None) -> list[View]
 ring(target: Sighting, distance: float, heights: list[float], count: int) -> list[View]
 known(what: str | None = None) -> list[Sighting]
 state() -> State
@@ -254,7 +254,8 @@ Types: `Point(north, east, up)`, `Heading(degrees)` (0 to 360, clockwise from no
 - `rectangle` takes distances with directions and sets the signs itself; two directions that do not belong together, or a single distance, are a `ValueError`.
 - `sweep` gives rows of views straight down with 20% overlap, at the height from which the object is 48 pixels wide, or at `height`. `LimitReached` when the object cannot be seen from there, or when it would take more than 60 photos.
 - `ring` gives at most 60 views, the first one north of the target. `area` is the hull of the level ground measured inside the sighting's box, in the photo that shows it best.
-- `ask_user` waits 120 s at most, whatever the program asks for.
+- `ask_user` waits 120 s at most, whatever the program asks for. With no answer the reply is empty (no `choice`), so a program that asks "Shall I come back?" with the options `Come back` and `Stay here` and acts on `choice != "Stay here"` comes home and lands when nobody answers.
+- Where one sighting belongs (`area`, `sweep`, `go_to` fields, `judge`), a list of sightings stands for its surest one; an empty list is a `ValueError`.
 
 Errors: `Blocked`, `LimitReached`, `TooDark`, `Lost`, all of them a `SkillError`; `str(error)` is the reason. An argument that makes no sense is a `ValueError`. `find` returning `[]` is not an error. `checkpoint` and `done` never return; the mission manager receives them as events.
 

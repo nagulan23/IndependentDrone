@@ -1,5 +1,5 @@
 """Trying a program on a stand-in drone before anything flies: once where there is nothing to find, then one thing, then
-three, and three with a user who answers. The stand-in starts where the drone is, keeps the limits and plans views like the real skills.
+three, and three with a user who picks the first or the last answer. The stand-in starts where the drone is, keeps the limits and plans views like the real skills.
 """
 import re
 from collections import Counter
@@ -18,12 +18,13 @@ SAME_LOOKS = 3  # finds of one thing with the same aim from one place
 
 class Rehearsal(FakeSkills):
 
-    def __init__(self, limits: Limits, things=(), start: State | None = None, answers=False):
+    def __init__(self, limits: Limits, things=(), start: State | None = None, answers: int | None = None):
         super().__init__(things, budgets=Budgets(skill_calls=10 ** 6))  # the sandbox counts
         self.limits, self.answers = limits, answers
         self.position = start.position if start else Point(north=0, east=0, up=0)
         self.flying = bool(start and start.flying)
         self.asked_too_early = None  # what known() was asked for before anything was looked for
+        self.asked_at = []  # where the drone was at each question
         self.searched = []  # (what, from where, which way, tilt) of each find
 
     def _must_fly(self):
@@ -31,6 +32,8 @@ class Rehearsal(FakeSkills):
             raise Lost('the drone is on the ground; take_off(height) comes first. Add it as the first line and keep the rest and the ending as they are')
 
     def take_off(self, height: float) -> None:
+        if self.flying:
+            raise Lost('the drone is already in the air; take the line with take_off() out')
         super().take_off(height)
         self._fly(self.position)
 
@@ -89,9 +92,9 @@ class Rehearsal(FakeSkills):
         self._called('rectangle')
         return views.rectangle(north_south, east_west)
 
-    def sweep(self, area: Area, object_size: float, height: float | None = None) -> list[View]:
+    def sweep(self, area: Area | Sighting, object_size: float, height: float | None = None) -> list[View]:
         self._called('sweep')
-        return views.sweep(area, object_size, self.limits, height)
+        return views.sweep(self.area(area), object_size, self.limits, height)
 
     def ring(self, target: Sighting, distance: float, heights: list[float], count: int) -> list[View]:
         self._called('ring')
@@ -103,13 +106,15 @@ class Rehearsal(FakeSkills):
 
     def ask_user(self, question: str, options: list = [], wait_s: int = 120) -> Reply:
         self._called('ask_user')
-        if not self.answers:
+        self.asked_at.append(self.position)
+        if self.answers is None:
             return Reply()
-        return Reply(text='1', choice=options[0]) if options else Reply(text='yes')
+        return Reply(text='1', choice=options[self.answers]) if options else Reply(text='yes')
 
 
-CASES = {'there is nothing to find': (0, False), 'there is one thing to find': (1, False),
-         'there are three things to find': (3, False), 'there are three and the user answers': (3, True)}
+# How many things there are, and which option the user picks; None is no answer.
+CASES = {'there is nothing to find': (0, None), 'there is one thing to find': (1, None), 'there are three things to find': (3, None),
+         'there are three and the user picks the first answer': (3, 0), 'there are three and the user picks the last answer': (3, -1)}
 
 
 async def rehearse(sandbox, program: str, limits: Limits, start: State | None = None) -> list[tuple[str, Rehearsal, ProgramResult]]:
@@ -132,7 +137,9 @@ def problems(rehearsals) -> list[str]:
         looks = Counter((what, at.north, at.east, at.up, heading, tilt) for what, at, heading, tilt in drone.searched)
         if looks and max(looks.values()) > SAME_LOOKS:
             found.setdefault(f'find("{max(looks, key=looks.get)[0]}") is called {max(looks.values())} times without flying or '
-                             'aiming in between, so every photo shows the same', case)
+                             'aiming in between, so every photo shows the same' + (
+                                 '; in the loop over the views, call go_to(view.point, view.aim) before find()'
+                                 if any(call.skill in ('sweep', 'ring') for call in result.calls) else ''), case)
         if drone.asked_too_early is not None:
             found.setdefault(f'known("{drone.asked_too_early}") is always empty before a find(): turn round and look for it with '
                              'find() first', case)
@@ -140,12 +147,18 @@ def problems(rehearsals) -> list[str]:
             found.setdefault(f'it takes {len(drone.searched)} photos; {MOST_VIEWS} is the most for a mission', case)
         if not (result.event.kind == 'done' or (result.event.kind == 'checkpoint' and result.calls
                                                 and result.calls[-1].skill == 'checkpoint')):
-            found.setdefault(NO_VALUE.sub(r'\1 never got a value on this path; put `\1 = []` at the top, before the first if or for',
-                                          result.event.note), case)
+            found.setdefault(NO_VALUE.sub(r'\1 never got a value on this path; give it one at the top, before the first if or for: `\1 = []`, '
+                                          'or a sentence if it is the answer', result.event.note), case)
     ends = {case: drone.flying for case, drone, result in rehearsals if result.event.kind == 'done'}
-    lands = next((case for case, flying in ends.items() if not flying), None)
+    lands = next((case for case, flying in ends.items() if not flying and CASES[case][1] is None), None)
+    told = next((case for case, flying in ends.items() if not flying and CASES[case][1] is not None), None)
     nothing = next(iter(CASES))
     if lands and ends.get(nothing):
-        found.setdefault(f'{STAYS_UP}, but when {lands} it lands; put land() on '
-                         'the line right before done(), not inside an if or else', nothing)
+        asks = any(drone.asked_at for _, drone, _ in rehearsals)
+        found.setdefault(f'{STAYS_UP}, but when {lands} it lands; ' + ('put ask_user() and coming home after the if and else, not inside, so that they '
+                         'happen every time' if asks else 'put land() on '
+                         'the line right before done(), not inside an if or else, or leave land() out if the user asked to stay up'), nothing)
+    if told and not lands and any(ends.get(case) for case in CASES if CASES[case][1] is None):
+        found.setdefault('nobody may answer ask_user(), and then the drone hovers until the battery is low; come home and land '
+                         'unless the user picked to stay', 'nobody answers')
     return [f'when {case}: {note}' for note, case in found.items()]

@@ -212,6 +212,24 @@ def says(pattern, *words):
     return wrong
 
 
+def finds(*words):
+    """Looks for it all round (the stand-in's things may be on any side) and says where or that it is there."""
+    def wrong(none, one):
+        if not looks_for(none[1], words):
+            return f'it searches for {sorted({s[0] for s in none[1].searched})}'
+        if len({(round(at.north), round(at.east), round(heading)) for _, at, heading, _ in none[1].searched}) < 4:
+            return 'it gives up after fewer than 4 looks'
+    return wrong
+
+
+def looks(*words):
+    return lambda none, one: None if looks_for(none[1], words) else 'it does not search for it'
+
+
+def ends_down(none, one):
+    return 'it does not land' if none[1].flying or one[1].flying else None
+
+
 def photographs(none, one):
     return None if any(c.skill in ('look', 'find') for c in none[2].calls) else 'it takes no photo'
 
@@ -242,9 +260,8 @@ SECOND = [
 ]
 IN_THE_AIR |= {'Land straight away', 'Return to where you started but do not land'}
 
-# Written before any model saw them, to be run only to measure a finished change. Never tune the rules or examples on these:
-# use the lists above for that. Once they have led to a change they are used up, and new ones are needed.
-UNSEEN = [
+# Unseen until 2026-12-28; three of its failures then led to changes, so it is a list to tune on now.
+THIRD = [
     ('Rise to 14 m', climbs(14)),
     ('Lift off and hold still a little way above the ground', climbs()),
     ('Move over to 18 m west of the start, 7 m up, and hold there', goes(0, -18, 7)),
@@ -268,3 +285,79 @@ UNSEEN = [
      both(searches(box(4, 16, -20, -8), 'football|ball'), ends_landed)),
 ]
 IN_THE_AIR |= {'Set the drone down exactly where it is now', 'The job is over, bring the drone back and put it on the ground'}
+
+# Unseen until 2026-12-29, then tuned on as well.
+THIRD += [
+    ('Climb to 16 metres', climbs(16)),
+    ('Go 22 m east at 6 m height and wait for me', goes(0, 22, 6)),
+    ('Touch down right where you are', lands(9, -6)),
+    ('Find my blue kite', finds('kite')),
+    ('Where is the ride-on mower?', finds('mower')),
+    ('I cannot find my dog, have a look around', finds('dog')),
+    ('How tall is the wind turbine?', measures('turbine')),
+    ('How high does the hedge stand? Land when you know.', both(measures('hedge'), ends_down)),
+    ('Is the cellar hatch shut?', both(says('open|closed|shut', 'hatch|cellar'), finds('hatch|cellar'))),
+    ('Is there a hosepipe between 7 and 19 m south and 3 m west to 11 m east?', searches(box(-19, -7, -3, 11), 'hose')),
+    ('Look for a pair of boots 6 to 18 m west and 4 to 16 m north from 5 m up', searches(box(4, 16, -18, -6), 'boot', up=5)),
+    ('Count the hay bales 10 to 30 m north and 5 to 20 m east', searches(box(10, 30, 5, 20), 'bale')),
+    ('Search 8 to 20 m east and 12 m south to 2 m north for a lost glove, then come home and land',
+     both(searches(box(-12, 2, 8, 20), 'glove'), ends_landed)),
+    ('Hang in the air over the fountain', hovers('fountain')),
+    ('Come down on the helipad', hovers('helipad|pad', land=True)),
+    ('Stay with the runner as she goes', says('track|follow|stay with', 'runner')),
+    ('Take a photo of the weather vane', both(photographs, looks('vane'))),
+    ('Mow the lawn', nothing),
+    ('Who won the football match yesterday?', nothing),
+    ('Fly to 14 m south and 9 m west at 8 m, look down, and come home to land', both(passes(-14, -9, 8), ends_landed)),
+]
+IN_THE_AIR |= {'Touch down right where you are'}
+
+# Written before any model saw them, to be run only to measure a finished change. Never tune the rules or examples on these:
+# use the lists above for that. Once they have led to a change they are used up, and new ones are needed.
+UNSEEN = [
+    ('Get up to 18 m please', climbs(18)),
+    ('Head 16 m south at 7 m and remain there', goes(-16, 0, 7)),
+    ('Descend and touch the ground here', lands(9, -6)),
+    ('My hat blew away, please find it', finds('hat')),
+    ('Do you see a skateboard anywhere?', finds('skateboard')),
+    ('Show me where the bird bath is', finds('bird ?bath|bath')),
+    ('What is the height of the statue?', measures('statue')),
+    ('Measure how wide the pergola is, then return and land', both(says(r'\b1(\.0+)?\b', 'pergola'), ends_landed)),
+    ('Is the skylight open or closed?', both(says('open|closed|shut', 'skylight'), finds('skylight'))),
+    ('Is there a surfboard between 6 and 20 m north and 4 m west to 9 m east?', searches(box(6, 20, -4, 9), 'surfboard')),
+    ('Look for a tool box 5 to 17 m east and 3 to 14 m south from 6 m up', searches(box(-14, -3, 5, 17), 'tool', up=6)),
+    ('Count the traffic cones 8 to 24 m south and 2 to 18 m west', searches(box(-24, -8, -18, -2), 'cone')),
+    ('Search 10 to 22 m west and 6 m south to 6 m north for a missing jacket, then fly back and land',
+     both(searches(box(-6, 6, -22, -10), 'jacket'), ends_landed)),
+    ('Hover above the yellow canoe', hovers('canoe')),
+    ('Land beside the picnic table', lands_beside('table')),
+    ('Keep up with the boy on the scooter', says('track|follow|keep up', 'boy|scooter')),
+    ('Snap a picture of the sundial', both(photographs, looks('sundial'))),
+    ('Paint the fence white', nothing),
+    ('What is 12 times 9?', nothing),
+    ('Go to 11 m north and 13 m east at 9 m, then come back and land', both(passes(11, 13, 9), ends_landed)),
+]
+IN_THE_AIR |= {'Descend and touch the ground here'}
+
+# With no word about the end of the flight, the drone goes to what it found, asks there, and comes home unless told to stay.
+# Scored apart, so that the other numbers can be compared with those from before this was asked for (2026-12-28).
+SHOULD_ASK = {
+    'How tall is that tree in front of you?', *(s for (s, _) in PROGRAMS if s.startswith(('Search', 'Look for', 'Find the white van', 'Is there', 'Take off to 8 m, then'))),
+    'How high is the flagpole?', 'How wide is the pond?', *(s for (s, _) in SECOND if s.startswith(('Is there', 'Look for', 'Search'))),
+    'What is the height of the lamp post?', *(s for (s, _) in THIRD if s.startswith(('Can you see', 'Scan', 'My umbrella'))),
+    'Find my blue kite', 'Where is the ride-on mower?', 'I cannot find my dog, have a look around', 'How tall is the wind turbine?',
+    'Is the cellar hatch shut?', *(s for (s, _) in THIRD if s.startswith(('Is there a hosepipe', 'Look for a pair', 'Count the hay'))),
+    'My hat blew away, please find it', 'Do you see a skateboard anywhere?', 'Show me where the bird bath is', 'What is the height of the statue?',
+    'Is the skylight open or closed?', *(s for (s, _) in UNSEEN if s.startswith(('Is there', 'Look for', 'Count'))),
+}
+
+
+def asks_there(rehearsals):
+    """Asks where the thing is, stays if told to, and comes home and lands if told to or if nobody answers."""
+    (_, none, _), (_, one, _), *_, (_, back, _), (_, stay, _) = rehearsals
+    if not one.asked_at or not over(one.asked_at[-1], (THINGS[0].north, THINGS[0].east), 10):
+        return 'it does not ask where the thing is'
+    if not stay.flying or not over(stay.position, (stay.asked_at[-1].north, stay.asked_at[-1].east), .5):
+        return 'told to stay, it leaves'
+    if any(d.flying or not over(d.position, (0, 0), 1) for d in (none, one, back)):
+        return 'it does not come home when told to, or when nobody answers'

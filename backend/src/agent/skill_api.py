@@ -64,13 +64,19 @@ READERS = {name: {p: TypeAdapter(hints[p]) for p in signature.parameters if p !=
            for name, (signature, hints, _) in SKILLS.items()}
 
 
-def head(name, typed):
+def takes_one(skill, name):
+    hint = spell(SKILLS[skill][1][name])
+    return 'Sighting' in hint and 'list[' not in hint
+
+
+def head(name, typed, lists=False):
     signature, hints, _ = SKILLS[name]
     out = []
     for p in signature.parameters.values():
         if p.name != 'self':
             default = '' if p.default is p.empty else f'={p.default!r}'
-            out.append(p.name + (f': {spell(hints[p.name])}' if typed else '') + default)
+            more = ' | list[Sighting]' if lists and takes_one(name, p.name) else ''
+            out.append(p.name + (f': {spell(hints[p.name])}{more}' if typed else '') + default)
     return f'def {name}({", ".join(out)})' + (f' -> {spell(hints["return"])}' if typed else '') + ':'
 
 
@@ -83,7 +89,7 @@ def stubs():
     lines += ['class SkillError(Exception): ...']
     lines += [f'class {error.__name__}(SkillError): ...' for error in ERRORS if error is not SkillError]
     for name in SKILLS:
-        taken, arrow, given = head(name, typed=True).partition(' -> ')
+        taken, arrow, given = head(name, typed=True, lists=True).partition(' -> ')
         lines.append(taken.replace('list[', 'Sequence[') + arrow + given + ' ...')
     return '\n'.join(lines) + '\n'
 
@@ -147,13 +153,22 @@ def unpacked(value) -> Any:
     return type(value)(unpacked(v) for v in value) if isinstance(value, (list, tuple)) else value
 
 
+def one_thing(skill, name, value):
+    """A list given where one sighting belongs stands for its surest one: small models mix the two up, and mean this."""
+    if not takes_one(skill, name) or not isinstance(value, list):
+        return value
+    if not value:
+        raise ValueError(f'{skill} was given an empty list; use it only after `if` has shown that something was found')
+    return max(value, key=lambda thing: thing.confidence) if all(isinstance(v, agent.Sighting) for v in value) else value
+
+
 def arguments(skill, given):
     """The arguments of a call, checked against the contract. Raises ValueError."""
     if skill not in READERS:
         raise ValueError('there is no such skill')
     if set(given) != set(READERS[skill]):
         raise ValueError(f'{skill} takes {", ".join(READERS[skill])}')
-    return {name: reader.validate_python(unpacked(given[name])) for name, reader in READERS[skill].items()}
+    return {name: reader.validate_python(one_thing(skill, name, unpacked(given[name]))) for name, reader in READERS[skill].items()}
 
 
 STUBS, LIST, PRELUDE = stubs(), listing(), prelude()

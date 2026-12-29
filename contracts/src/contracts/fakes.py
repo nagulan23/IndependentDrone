@@ -208,16 +208,19 @@ class FakeSkills:
         self._called('judge')
         return Verdict(answer='yes' if self.things else 'no', reason='rehearsal')
 
-    def area(self, sighting: Sighting) -> Area:
+    def area(self, sighting: Union[Sighting, Area]) -> Area:
         self._called('area')
+        if isinstance(sighting, Area):
+            return sighting
         return Area(outline=[around(sighting, 5, bearing, 0) for bearing in (45, 135, 225, 315)])
 
     def rectangle(self, north_south: str, east_west: str) -> Area:
         self._called('rectangle')
         return Area(outline=[Point(north=n, east=e, up=0) for n, e in ((0, 0), (0, 10), (10, 10), (10, 0))])
 
-    def sweep(self, area: Area, object_size: float, height: Optional[float] = None) -> list[View]:
+    def sweep(self, area: Union[Area, Sighting], object_size: float, height: Optional[float] = None) -> list[View]:
         self._called('sweep')
+        area = self.area(area)
         return [View(point=Point(north=p.north, east=p.east, up=5), aim=p) for p in area.outline]
 
     def ring(self, target: Sighting, distance: float, heights: list[float], count: int) -> list[View]:

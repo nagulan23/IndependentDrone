@@ -71,7 +71,7 @@ class Sandbox:
                 found = re.findall(r'^\S+?:(\d+):\d+: error\[\S+?\] (.*)$', error.display(), re.M)
                 problems = {}
                 for n, what in found:  # one for each line is enough
-                    problems.setdefault(n, f'line {n}, `{lines[int(n) - 1].strip()}`: {advised(what)}')
+                    problems.setdefault(n, f'line {n}, `{"".join(lines[int(n) - 1:int(n)]).strip()}`: {advised(what)}')  # it can name the line after the last
                 return list(problems.values()) or [error.display().strip()]
             except MontySyntaxError as error:
                 return [error.display().strip()]
@@ -164,8 +164,16 @@ class Sandbox:
 
 def advised(problem):
     """A type error, with what to do about the one that a small model makes most and does not understand."""
+    if re.search(r'is not defined on `(list\[Sighting\]|None)', problem):
+        return ('this name can still hold a whole list, or None; put the one you take under a new name, right after `if things:`, '
+                'and use that: one = max(things, key=lambda t: t.confidence)')
     if 'required parameters `id`, `taken_at`' in problem:
         return 'a Photo is only made by look(); fly to where the thing can be seen, aim() at it and call find() without a photo'
+    if re.search(r'type `View` has no attribute|expected `Sighting`, found `View`', problem):
+        return ('sweep() and ring() give views to fly to, not what is there: for view in views: go_to(view.point, view.aim), then find() '
+                'at each, and known() after the loop')
+    if 'function `done`' in problem and 'Expected `Sequence[View' in problem:
+        return 'the third argument is only for what could not be checked, in words; photos and sightings belong in the second'
     if 'function `done`' in problem and 'list[' in problem.partition('found')[2]:
         return 'the second argument may be one sighting or a list of them; give the name as it is, without [ ] around it'
     if re.search(r'type `list\[Sighting\].* has no attribute|(expected|Expected) `(Photo \| )?Sighting`, found `list|found `list\[(list\[Sighting\]|.*\| list)', problem):

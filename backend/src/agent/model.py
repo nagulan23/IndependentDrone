@@ -9,7 +9,7 @@ from contracts.agent import Decision, Seen
 from gateway.ollama import chat, held_gb, unload
 import httpx
 
-from .writing import read_answer, RULES
+from .writing import instructions, read_answer
 
 # Enough for a photo (about 900 tokens), the question and the answer. The 4B takes 4.3 GB with it and 7.2 GB with 8192,
 # which made the Mac swap until the VM froze.
@@ -54,7 +54,7 @@ class LocalModel:
         """A program for a request, with the words that go with it. The first is the likeliest; after a refused one it is
         drawn with some chance, or the same mistake comes back word for word. Raises ValueError when the answer has no program."""
         began = time.monotonic()
-        text, _ = await chat(self.name, summary, system=RULES, max_tokens=PROGRAM_TOKENS, think=False, context=CONTEXT,
+        text, _ = await chat(self.name, summary, system=instructions(summary), max_tokens=PROGRAM_TOKENS, think=False, context=CONTEXT,
                              temperature=AGAIN if attempt else 0, seed=1 + attempt)
         self.seconds.append(time.monotonic() - began)
         await self._stay_small()

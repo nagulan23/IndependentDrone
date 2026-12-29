@@ -76,7 +76,9 @@ class Runtime(Eyes):
     async def view_from(self, target: Sighting, distance: float, bearing: float, height: float) -> None:
         await self.go_to(views.around(target, distance, bearing, height), Point(north=target.north, east=target.east, up=target.up))
 
-    def area(self, sighting: Sighting) -> Area:
+    def area(self, sighting: Sighting | Area) -> Area:
+        if isinstance(sighting, Area):
+            return sighting
         if sighting.id not in self.sightings.things:
             raise ValueError('that is not a sighting of this mission')
         best = self.sightings.best(sighting.id)
@@ -91,8 +93,8 @@ class Runtime(Eyes):
     def rectangle(self, north_south: str, east_west: str) -> Area:
         return views.rectangle(north_south, east_west)
 
-    async def sweep(self, area: Area, object_size: float, height: float | None = None) -> list[View]:
-        return views.sweep(area, object_size, (await self.drone.state()).limits, height)
+    async def sweep(self, area: Area | Sighting, object_size: float, height: float | None = None) -> list[View]:
+        return views.sweep(self.area(area), object_size, (await self.drone.state()).limits, height)
 
     def ring(self, target: Sighting, distance: float, heights: list[float], count: int) -> list[View]:
         return views.ring(target, distance, heights, count)

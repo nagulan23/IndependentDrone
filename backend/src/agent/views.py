@@ -39,7 +39,7 @@ OPEN_QUESTION = re.compile(r'\s*(how|what|which|where|who|when|why)\b', re.I)
 def yes_or_no(question: str):
     """A model asks `judge` for sizes too, and then reports a "yes" as metres."""
     if OPEN_QUESTION.match(question):
-        raise ValueError(f'"{question}" is no yes-or-no question; sizes, heights and places are in the fields of a sighting')
+        raise ValueError(f'"{question}" is no yes-or-no question; take its top_m for how tall it is, size_m for how wide, north and east for where')
 
 
 STRETCH = re.compile(r'(-?\d+(?:\.\d+)?)\s*(?:m\b|met(?:er|re)s?\b)?\s*(north|south|east|west)?')
@@ -73,7 +73,8 @@ def sweep(area: Area, object_size: float, limits: Limits, height: float | None =
     highest = object_size * FOCAL_PX / SEEN_PX
     above = min(highest if height is None else height - ground, limits.height_max_m - ground)
     if above > highest * 1.05:
-        raise LimitReached(f'something of {object_size:g} m is too small to be seen from {height:g} m up; {highest:.1f} m is the most')
+        raise LimitReached(f'something of {object_size:g} m is too small to be seen from {height:g} m up; {highest:.1f} m is the most. '
+                           f'Leave the height out: sweep(area, {object_size:g})')
     if ground + above < limits.height_min_m:
         raise LimitReached(f'something of {object_size:g} m is too small to be seen from {limits.height_min_m:g} m up')
     wide, high = (px / FOCAL_PX * above for px in (WIDTH_PX, HEIGHT_PX))

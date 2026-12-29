@@ -181,13 +181,13 @@ class Skills(Protocol):
     def judge(self, question: str, about: Union[Photo, Sighting]) -> Verdict:
         """Look closely at a photo or a sighting to answer one yes-or-no question about how it looks."""
 
-    def area(self, sighting: Sighting) -> Area:
+    def area(self, sighting: Union[Sighting, Area]) -> Area:
         """The outline on the ground of something large that was found, such as a lawn."""
 
     def rectangle(self, north_south: str, east_west: str) -> Area:
         """An area from the user's own words, such as rectangle("30 to 10 m south", "5 m west to 12 m east")."""
 
-    def sweep(self, area: Area, object_size: float, height: Optional[float] = None) -> list[View]:
+    def sweep(self, area: Union[Area, Sighting], object_size: float, height: Optional[float] = None) -> list[View]:
         """Views straight down that cover an area, low enough to see an object of that size in metres, or from `height` if
         the user named one. Fly them as they are: lower ones leave gaps."""
 

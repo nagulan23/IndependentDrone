@@ -1,12 +1,13 @@
 """Views, the skill runtime on a fake drone, rehearsal, and writing programs with a recorded model."""
 import math
+import re
 
 from agent.model import LocalModel
 from agent.rehearsal import problems, Rehearsal, rehearse
 from agent.runtime import Runtime
 from agent.sandbox import Sandbox
 from agent.views import aim_from, outline, rectangle, sweep
-from agent.writing import BLOCK, EXAMPLES, first_summary, in_metres, read_answer, write_program
+from agent.writing import BLOCK, EXAMPLES, examples_for, first_summary, in_metres, read_answer, write_program
 from contracts.agent import Blocked, Decision, Heading, LimitReached, Limits, Point, Reply, Sighting, Skills, State, Tilt
 from contracts.fakes import FakeDroneService, FakeModel, FENCE
 import numpy as np
@@ -128,11 +129,14 @@ done(f"{len(views)} {reply.choice}", [], [])
 
 
 async def test_the_worked_examples_are_fit_to_fly(sandbox):
-    programs = BLOCK.findall(EXAMPLES)
-    assert len(programs) == 5
-    for program, start in zip(programs, (GROUND, GROUND, GROUND, AIR, GROUND)):
+    for _, example in EXAMPLES:
+        (program,), start = BLOCK.findall(example), AIR if 'already flying' in example else GROUND
         assert await sandbox.check(program) == []
-        assert problems(await rehearse(sandbox, program, LIMITS, start)) == []
+        rehearsals = await rehearse(sandbox, program, AIR.limits, start)
+        assert problems(rehearsals) == [], program
+        for case, drone, _ in rehearsals:  # a question comes where the thing is, and only "Stay here" keeps the drone there
+            if drone.asked_at:
+                assert drone.flying == case.endswith('last answer')
 
 
 @pytest.mark.parametrize('program, problem', [
@@ -171,7 +175,7 @@ async def test_a_wrong_program_goes_back_with_the_reason(sandbox):
     bad, good = Decision(description='', program='fnd("it")\n'), Decision(description='', program='done("ok", [], [])\n')
     model = FakeModel(decisions=(bad, good))
     written = await write_program(model, sandbox, summary, GROUND)
-    assert written.decision == good and len(written.tries) == 2 and len(written.rehearsals) == 4
+    assert written.decision == good and len(written.tries) == 2 and len(written.rehearsals) == 5
     again = model.asked[1][1]
     assert again.startswith(summary) and 'Name `fnd` used when not defined' in again and 'fnd("it")\n```' in again
     written = await write_program(FakeModel(decisions=(bad, bad, bad, good)), sandbox, summary, GROUND)
@@ -204,7 +208,7 @@ def test_the_model_is_told_where_the_drone_is():
 async def test_a_program_that_lands_only_sometimes_goes_back(sandbox):
     program = 'if find("a"):\n    land()\ndone("x", [], [])'
     assert problems(await rehearse(sandbox, program, LIMITS, AIR)) == [
-        'when there is nothing to find: it comes to done() without land() and is left in the air, but when there is one thing to find it lands; put land() on the line right before done(), not inside an if or else']
+        'when there is nothing to find: it comes to done() without land() and is left in the air, but when there is one thing to find it lands; put land() on the line right before done(), not inside an if or else, or leave land() out if the user asked to stay up']
 
 
 async def test_judge_takes_no_open_question(sandbox):
@@ -234,7 +238,7 @@ async def test_a_landing_after_done_goes_back(sandbox):
 async def test_a_name_without_a_value_is_explained(sandbox):
     program = 'take_off(5)\ncars = find("car")\nif cars:\n    best = cars\nland()\ndone("x", best, [])\n'
     wrong = problems(await rehearse(sandbox, program, AIR.limits, GROUND))
-    assert len(wrong) == 1 and 'best never got a value on this path; put `best = []` at the top' in wrong[0]
+    assert len(wrong) == 1 and 'best never got a value on this path; give it one at the top' in wrong[0]
 
 
 async def test_an_unset_name_starts_empty_and_nothing_that_flies_is_added(sandbox):
@@ -249,3 +253,61 @@ async def test_staying_up_when_nothing_is_found_is_taken_only_on_the_last_try_an
     assert len(written.tries) == 3 and all('left in the air' in wrong[0] for _, wrong in written.tries)
     assert written.decision.description == 'Looks. If it finds nothing, it stays in the air.'
     assert written.decision.program == program
+
+
+def test_the_examples_shown_fit_the_request():
+    def shown(request, state=GROUND):
+        return re.findall('^Request: (.*)', examples_for(first_summary(request, state)), re.M)
+    assert shown('Look for a cat from 3 to 9 m north and 2 to 8 m east')[-1].startswith('Fly at 7 m and count')
+    assert shown('Hover over the well')[-1].startswith('Hover')
+    assert shown('Take a photo of the statue')[-1].startswith('Photograph')
+    assert all(len(shown(r)) == 3 for r in ('x', 'Land', 'Find the cat', 'Tell me a story'))
+
+
+async def test_hovering_for_ever_without_an_answer_goes_back(sandbox):
+    program = 'take_off(5)\nif ask_user("Back?", ["Come back", "Stay here"]).choice == "Come back":\n    land()\ndone("x", [], [])\n'
+    assert 'nobody may answer' in problems(await rehearse(sandbox, program, AIR.limits, GROUND))[0]
+
+
+async def test_a_list_stands_for_its_surest_thing_where_one_belongs(sandbox):
+    program = 'take_off(5)\ncars = find("car")\nif cars:\n    view_from(cars, 3, 0, 4)\n    for v in sweep(cars, 1.0):\n        go_to(v.point)\nland()\ndone("x", cars, [])\n'
+    assert await sandbox.check(program) == []
+    assert problems(await rehearse(sandbox, program, AIR.limits, GROUND)) == []
+    empty = 'take_off(5)\njudge("Is it red?", find("car"))\nland()\ndone("x", [], [])\n'
+    assert 'empty list' in problems(await rehearse(sandbox, empty, AIR.limits, GROUND))[0]
+
+
+def test_a_program_without_its_fence_is_read_too():
+    read = read_answer('It flies.\n\ntake_off(5)\ncars = find("car")\nif cars:\n    land()\ndone("x", cars, [])')
+    assert read.description == 'It flies.' and read.program.startswith('take_off(5)\n') and read.program.endswith('done("x", cars, [])\n')
+    for words in ('I cannot do that.', 'The answer = 3 is done.'):
+        with pytest.raises(ValueError):
+            read_answer(words)
+
+
+async def test_only_the_real_reason_goes_back(sandbox):
+    """A program that breaks before its land() was also told that land() comes after done(), and put the wrong thing right."""
+    bad = Decision(description='', program='take_off(5)\nsweep(rectangle("5 to 9 m north", "5 to 9 m east"), 0.5, 15)\nland()\ndone("x", [], [])\n')
+    written = await write_program(FakeModel(decisions=(bad,) * 3), sandbox, 'x', GROUND)
+    assert len(written.tries[0][1]) == 1 and 'Leave the height out: sweep(area, 0.5)' in written.tries[0][1][0]
+
+
+async def test_a_question_only_when_something_is_found_goes_back(sandbox):
+    program = ('take_off(5)\ncars = find("car")\nif cars:\n    if ask_user("Back?", ["Come back", "Stay here"]).choice != "Stay here":\n'
+               '        land()\ndone("x", cars, [])\n')
+    assert 'after the if and else' in problems(await rehearse(sandbox, program, AIR.limits, GROUND))[0]
+
+
+def test_the_examples_fit_a_drone_in_the_air_and_the_ending_asked_for():
+    on_ground = examples_for('Request: Is the shed open?\nThe drone is on the ground at its start.')
+    assert 'take_off(' in on_ground and 'ask_user(' in on_ground
+    flying = examples_for('Request: Is the shed open?\nThe drone is already flying, 5 m up, over its start.')
+    assert 'take_off(' not in flying and 'on the ground' not in flying
+    for request in ('Is the shed open? Come back and land afterwards.', 'Look for a ball, then come back', 'Is the shed open? Land at the start.'):
+        home = examples_for(f'Request: {request}\nThe drone is on the ground at its start.')
+        assert 'Then come back and land.' in home and '\nland()\ndone(' in home and 'ask_user(' not in home.replace('without a question', '')
+
+
+def test_a_request_that_is_no_job_is_shown_that_example_last():
+    shown = examples_for('Request: What is the weather like today?\nThe drone is on the ground at its start.')
+    assert shown.rindex('Request: Water the flowers.') == shown.rindex('Request: ')

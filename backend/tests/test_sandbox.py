@@ -83,7 +83,7 @@ async def test_computing_adds_up_between_skill_calls(sandbox):
     ('goto(Point(1, 2, 3))', 'line 1, `goto(Point(1, 2, 3))`: Name `goto` used when not defined'),
     ('x = 1\ngo_to((1, 2, 3))', 'line 2, `go_to((1, 2, 3))`: Argument to function `go_to` is incorrect'),
     ('cars = find("a")\nif cars:\n    done(f"{cars.north}", [cars], [])', 'line 3, `done(f"{cars.north}", [cars], [])`: this is a list'),
-    ('judge("open?", find("a"))', 'this is a list'),
+    ('judge("open?", 3)', 'Argument to function `judge` is incorrect'),
     ('find("a")[0].colour', 'has no attribute `colour`'),
     ('if find("a")[0].recess_m > 1:\n    look()', 'not supported'),  # it can be None
     ('done()', 'answer'),
@@ -207,3 +207,15 @@ async def test_evidence_may_be_one_thing_a_photo_or_nothing(sandbox):
 ])
 async def test_the_advice_fits_the_mistake(sandbox, program, advice):
     assert advice in (await sandbox.check(program))[0]
+
+
+async def test_a_name_that_can_still_be_a_list_is_explained(sandbox):
+    program = 'tree = None\nif known("tree"):\n    tree = max(known("tree"), key=lambda t: t.top_m)\nif not tree:\n    tree = find("tree")\nif tree:\n    look() if tree.top_m > 3 else None\n'
+    assert 'under a new name' in (await sandbox.check(program))[0]
+
+
+async def test_an_error_after_the_last_line_and_views_taken_for_things_are_told():
+    async with Sandbox() as sandbox:
+        assert await sandbox.check('take_off(5)\nif known("a"):\n')
+        wrong = await sandbox.check('best = max(sweep(rectangle("1 m south to 5 m north", "1 m west to 5 m east"), 1.0), key=lambda v: v.confidence)\ndone("x", [], [])')
+        assert 'give views to fly to' in wrong[0]
