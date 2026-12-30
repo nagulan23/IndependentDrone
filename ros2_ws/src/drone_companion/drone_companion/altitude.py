@@ -20,6 +20,7 @@ class VehiclePose:
         self._at = 0.0
         self.gimbal = None
         self._gimbal_at = 0.0
+        self.readings = 0  # odometry and gimbal messages received so far: a reading that did not change is not a new one
         node.create_subscription(
             VehicleOdometry, ODOMETRY_TOPIC, self._on_odometry, qos_profile_sensor_data)
         node.create_subscription(
@@ -32,10 +33,12 @@ class VehiclePose:
     def _on_odometry(self, msg):
         self.odometry = msg
         self._at = time.monotonic()
+        self.readings += 1
 
     def _on_gimbal(self, msg):
         self.gimbal = msg
         self._gimbal_at = time.monotonic()
+        self.readings += 1
 
     def _on_land_detected(self, msg):
         # Ground level is only learned while landed.

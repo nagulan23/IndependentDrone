@@ -32,6 +32,7 @@ class PhotoNode(Node):
         self.pose = VehiclePose(self)
         self.track, self.store = Track(), Store()
         self.focal = None
+        self.heard = -1
         self.taking = threading.Lock()
         self.wanted, self.taken = False, threading.Event()
         self.pairs, self.subscriptions_ = Pairs(), []
@@ -45,7 +46,8 @@ class PhotoNode(Node):
     def step(self):
         """Follows the camera, and listens to it only while a photo is wanted (listening costs CPU)."""
         q, up, odometry = self.pose.camera_q(), self.pose.height(), self.pose.odometry
-        if q is not None and up is not None:
+        fresh, self.heard = self.pose.readings != self.heard, self.pose.readings
+        if q is not None and up is not None and fresh:  # only a new reading shows where the camera is: the last one repeated looks like standing still
             ahead = quaternion_to_matrix(q)[:, 0]
             nose = yaw_of(odometry.q)
             self.track.add(time.monotonic(),

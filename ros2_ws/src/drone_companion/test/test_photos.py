@@ -88,3 +88,11 @@ def test_a_picture_is_placed_where_the_camera_was_when_it_was_taken():
         t.add(i * 0.05, 1.0, 2.0, 5.0, 40.0 if i * 0.05 <= 1.0 else 40.0 + 3 * (i * 0.05 - 1.0), -30.0)
     assert t.still_at(2.0) is None  # it moved in the last 0.7 s: a picture that arrived now cannot be placed
     assert t.still_at(2.0 - lateness(2.0, 1.0)) == (1.0, 2.0, 5.0, 40.0, -30.0)  # but one taken at 1.0 can
+
+
+def test_readings_that_stopped_are_not_a_camera_standing_still():
+    t = Track()
+    for i in range(16):  # readings up to 0.75 s, then nothing: the drone may be turning meanwhile
+        t.add(i * 0.05, 1.0, 2.0, 5.0, 40.0, -30.0)
+    assert t.still_at(0.75) == (1.0, 2.0, 5.0, 40.0, -30.0)
+    assert t.still_at(1.3) is None  # the photo's moment is after a silence

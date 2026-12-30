@@ -24,6 +24,7 @@ def jpeg(rgb):
     return cv2.imencode('.jpg', cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])[1].tobytes()
 
 
+MOST_SILENT_S = 0.4   # the newest reading may be this much older than the moment of the picture; older, and the readings stopped
 MOST_LATE_S = 3.0     # a picture older than this at its arrival is taken as that old
 
 
@@ -51,7 +52,7 @@ class Track:
     def still_at(self, now):
         """The newest place, if the camera did not move in the STILL_S before `now`; else None."""
         recent = [p for p in list(self.places) if now - STILL_S <= p[0] <= now]
-        if len(recent) < 5 or recent[-1][0] - recent[0][0] < STILL_S * 0.7:
+        if len(recent) < 5 or recent[-1][0] - recent[0][0] < STILL_S * 0.7 or now - recent[-1][0] > MOST_SILENT_S:
             return None
         last = recent[-1]
         if any(math.dist(p[1:4], last[1:4]) > STILL_M or turned(p[4], last[4]) > STILL_DEG
