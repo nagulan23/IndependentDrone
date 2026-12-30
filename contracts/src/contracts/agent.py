@@ -91,6 +91,13 @@ class Check(Message):
     reason: str
 
 
+class Search(Message):
+    """What `search` found and why it ended. `things` has the confirmed find first when it ended early."""
+    things: list[Sighting]
+    stopped: Literal['finished', 'early', 'home']  # every view was visited; stopped at a clear match (or "That's it"); the user said come home
+    left: int  # views not visited
+
+
 class Area(Message):
     outline: Annotated[list[Point], Field(min_length=3)]
 
@@ -198,6 +205,13 @@ class Skills(Protocol):
     def look_around(self, what: str, tilt: float = -15) -> list[Sighting]:
         """Turn all the way round on the spot, looking in eight directions, and give everything of that description found, each thing
         once. `tilt` is how far below the horizon the camera looks. Call known(what) after it to have what was found looked at again from several sides."""
+
+    def search(self, what: str, until: Literal['all', 'first', 'mine'] = 'all', views: Optional[list[View]] = None) -> Search:
+        """Look for things of that description through `views` (the eight directions on the spot when None), judging each photo while
+        the drone moves on. `until` is what counts as done: 'all' looks through every view, for a count or for everything (what is found is
+        not yet checked: known(what) does that); 'first' stops at the first thing that is clearly it, for a request for any one; 'mine' is for
+        one particular thing, such as the user's own: at a clear match the drone hovers and asks "is this the one?", and goes on from the
+        views not yet visited when told to keep looking. A thing that might be it gets a closer look first. `stopped` says why it ended."""
 
     def judge(self, question: str, about: Union[Photo, Sighting]) -> Verdict:
         """Look closely at a photo or a sighting to answer one yes-or-no question about how it looks."""

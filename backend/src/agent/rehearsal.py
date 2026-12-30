@@ -5,7 +5,7 @@ import re
 from collections import Counter
 import math
 
-from contracts.agent import Area, Budgets, LimitReached, Limits, Lost, Photo, Point, ProgramResult, Reply, Sighting, State, Verdict, View
+from contracts.agent import Area, Budgets, LimitReached, Limits, Lost, Photo, Point, ProgramResult, Reply, Search, Sighting, State, Verdict, View
 from contracts.fakes import FakeSkills, inside
 
 from . import views
@@ -104,6 +104,15 @@ class Rehearsal(FakeSkills):
             self.aim((heading, tilt))
             found = self.find(what)
         return found
+
+    def search(self, what: str, until: str = 'all', views: list | None = None) -> Search:
+        self._called('search')
+        if until not in ('all', 'first', 'mine'):
+            raise ValueError("until is 'all', 'first' or 'mine'")
+        if views is not None and not views:
+            raise ValueError('views is empty')
+        found = self.look_around(what)
+        return Search(things=found[:1] if until != 'all' else found, stopped='early' if found and until != 'all' else 'finished', left=0)
 
     def judge(self, question: str, about: Photo | Sighting) -> Verdict:
         views.yes_or_no(question)

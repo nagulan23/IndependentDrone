@@ -1,4 +1,5 @@
 """The skills that see: look, find, judge and known (CONTRACT.md, "Skills")."""
+import asyncio
 from io import BytesIO
 
 from contracts.agent import Check, DroneService, ModelClient, Photo, Seen, Sighting, TooDark, Verdict
@@ -60,6 +61,7 @@ class Eyes:
     def __init__(self, drone: DroneService, model: ModelClient):
         self.drone, self.model = drone, model
         self.sightings = Sightings()
+        self.model_turn = asyncio.Lock()  # the model answers one question at a time, whoever asks
         self.looks, self.pictures, self.depths = {}, {}, {}  # by photo id
         self.compared = {}  # (what was asked for, what it was called): how the model compared them
         self.unmeasured = []  # (box, look) of what the last find saw but has no distance for, such as what is beyond the depth camera
@@ -81,7 +83,8 @@ class Eyes:
         """What the model sees in a photo: the slow part of `find`, which needs no drone and changes nothing."""
         if np.asarray(Image.open(BytesIO(self.pictures[photo.id])).convert('L')).mean() < DARK:
             raise TooDark('the photo is too dark to see anything')
-        return await self.model.see(self.pictures[photo.id], FIND.format(what=what), BOXES)
+        async with self.model_turn:
+            return await self.model.see(self.pictures[photo.id], FIND.format(what=what), BOXES)
 
     def _place(self, what: str, photo: Photo, seen: Seen) -> list[Sighting]:
         """What the boxes of `_boxes` are, where: measured with the photo's depth and merged with what was found before."""
@@ -102,12 +105,17 @@ class Eyes:
             picture, measured = self.pictures[about.id], ''
         else:
             picture, measured = self._close_up(about), facts(about)
-        seen = await self.model.see(picture, JUDGE.format(question=question, facts=measured), ANSWER)
+        async with self.model_turn:
+            seen = await self.model.see(picture, JUDGE.format(question=question, facts=measured), ANSWER)
         return Verdict.model_validate(seen.answer)
 
     async def check(self, what: str, about: Sighting, seen: dict | None = None) -> Check:
         """What is inside the outline of this find, or of a measurement `seen` of it, and whether it is `what`: one look, and a short
         question about words when those do not settle it. See `check.judged` for how far the answer is trusted."""
+        async with self.model_turn:
+            return await self._looked_at(what, about, seen)
+
+    async def _looked_at(self, what: str, about: Sighting, seen: dict | None) -> Check:
         said = (await self.model.see(self._close_up(about, seen, outline=True), LOOK_AT.format(what=what, size=measured(about)), LOOK)).answer
         meaning = ''
         if said['answer'] != 'unsure' and words(what) and not fits(what, said['name'], said['colour']):

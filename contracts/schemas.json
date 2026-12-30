@@ -1513,7 +1513,7 @@
     "search": {
      "anyOf": [
       {
-       "$ref": "#/$defs/Search"
+       "$ref": "#/$defs/contracts__gateway__Search"
       },
       {
        "type": "null"
@@ -1973,51 +1973,6 @@
     "ranges_cm"
    ],
    "title": "Scan",
-   "type": "object"
-  },
-  "Search": {
-   "description": "The last search; `state` is a phase, then the search's status, or failed or stopped.",
-   "properties": {
-    "candidates": {
-     "default": [],
-     "items": {
-      "additionalProperties": true,
-      "type": "object"
-     },
-     "title": "Candidates",
-     "type": "array"
-    },
-    "missionId": {
-     "title": "Missionid",
-     "type": "integer"
-    },
-    "startedAt": {
-     "title": "Startedat",
-     "type": "integer"
-    },
-    "state": {
-     "title": "State",
-     "type": "string"
-    },
-    "target": {
-     "anyOf": [
-      {
-       "type": "string"
-      },
-      {
-       "type": "null"
-      }
-     ],
-     "default": null,
-     "title": "Target"
-    }
-   },
-   "required": [
-    "missionId",
-    "startedAt",
-    "state"
-   ],
-   "title": "Search",
    "type": "object"
   },
   "SearchArea": {
@@ -2895,6 +2850,84 @@
     "likelihood"
    ],
    "title": "VisionAnswer",
+   "type": "object"
+  },
+  "contracts__agent__Search": {
+   "additionalProperties": false,
+   "description": "What `search` found and why it ended. `things` has the confirmed find first when it ended early.",
+   "properties": {
+    "left": {
+     "title": "Left",
+     "type": "integer"
+    },
+    "stopped": {
+     "enum": [
+      "finished",
+      "early",
+      "home"
+     ],
+     "title": "Stopped",
+     "type": "string"
+    },
+    "things": {
+     "items": {
+      "$ref": "#/$defs/Sighting"
+     },
+     "title": "Things",
+     "type": "array"
+    }
+   },
+   "required": [
+    "things",
+    "stopped",
+    "left"
+   ],
+   "title": "Search",
+   "type": "object"
+  },
+  "contracts__gateway__Search": {
+   "description": "The last search; `state` is a phase, then the search's status, or failed or stopped.",
+   "properties": {
+    "candidates": {
+     "default": [],
+     "items": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "title": "Candidates",
+     "type": "array"
+    },
+    "missionId": {
+     "title": "Missionid",
+     "type": "integer"
+    },
+    "startedAt": {
+     "title": "Startedat",
+     "type": "integer"
+    },
+    "state": {
+     "title": "State",
+     "type": "string"
+    },
+    "target": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Target"
+    }
+   },
+   "required": [
+    "missionId",
+    "startedAt",
+    "state"
+   ],
+   "title": "Search",
    "type": "object"
   }
  },

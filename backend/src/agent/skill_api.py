@@ -21,7 +21,7 @@ ERRORS = {SkillError: 'OSError', Blocked: 'NotADirectoryError', LimitReached: 'I
           TooDark: 'FileNotFoundError', Lost: 'FileExistsError'}
 
 TYPES = [agent.Point, agent.Heading, agent.Tilt, agent.View, agent.SeenFrom, agent.Photo, agent.Sighting, agent.Verdict,
-         agent.Area, agent.Reply, agent.Limits, agent.State]
+         agent.Search, agent.Area, agent.Reply, agent.Limits, agent.State]
 NOTES = {
     'Point': 'metres from the start: south and west are negative, up is the height',
     'Heading': '0 is north, 90 is east',

@@ -8,7 +8,7 @@ from typing import Any, Optional, Union
 
 from .agent import (
     AgentMission, AgentUpdate, AimAt, Area, Ask, Blocked, Budgets, Decision, Event, Fly, LimitReached, Limits, Look, Lost,
-    MissionRequest, MissionStarted, Move, Option, Photo, Point, Question, Reply, Scan, Seen, SeenFrom, Sighting, State,
+    MissionRequest, MissionStarted, Move, Option, Photo, Point, Question, Reply, Scan, Search, Seen, SeenFrom, Sighting, State,
     SupervisorState, TakeOff, UserReply, Verdict, View,
 )
 
@@ -223,6 +223,13 @@ class FakeSkills:
     def look_around(self, what: str, tilt: float = -15) -> list[Sighting]:
         self._called('look_around')
         return self.find(what)
+
+    def search(self, what: str, until: str = 'all', views: Optional[list[View]] = None) -> Search:
+        self._called('search')
+        if until not in ('all', 'first', 'mine'):
+            raise ValueError("until is 'all', 'first' or 'mine'")
+        found = self.find(what)
+        return Search(things=found[:1] if until != 'all' else found, stopped='early' if found and until != 'all' else 'finished', left=0)
 
     def judge(self, question: str, about: Union[Photo, Sighting]) -> Verdict:
         self._called('judge')

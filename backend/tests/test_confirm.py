@@ -135,3 +135,14 @@ async def test_looking_all_round_finds_what_is_in_every_direction_and_each_thing
     assert sorted((round(s.north), round(s.east)) for s in found) == [(-15, 0), (0, 15), (15, 0)]
     assert drone.photos >= 8 and len({s.id for s in found}) == 3
     assert await flying()[1].look_around('thing') == []
+
+
+async def test_the_first_side_that_is_sure_settles_it_and_one_that_cannot_tell_goes_on_to_the_next():
+    drone, runtime, model, told = flying(CAR)
+    await runtime.find('car')
+    before = drone.photos
+    assert len(await runtime.known('car')) == 1 and drone.photos - before == 1 and len(model.questions) == 1  # the first side said yes
+    drone, runtime, model, told = flying(CAR, answers=['unsure', 'unsure', 'no'])
+    await runtime.find('car')
+    before = drone.photos
+    assert await runtime.known('car') == [] and drone.photos - before == 3 and len(told) == 1  # two sides could not tell, the third said no

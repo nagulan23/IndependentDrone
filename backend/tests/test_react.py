@@ -1,0 +1,125 @@
+"""search(): the drone goes on while the model judges, and what it finds decides what it does next (made-up world of boxes)."""
+import pytest
+
+from box_world import box
+from test_confirm import flying
+from test_overlap import slow, THINGS
+
+NORTH, EAST, SOUTH, WEST = THINGS[0], THINGS[1], THINGS[2], box(0, -15, 1.5, 2.5, 1.2)
+
+
+class Asked:
+    def __init__(self, *replies):
+        self.replies, self.questions = list(replies), []
+
+    async def __call__(self, question, options, wait_s):
+        from contracts.agent import Reply
+        self.questions.append((question, options))
+        return self.replies.pop(0) if self.replies else Reply()
+
+
+def with_asking(runtime, *replies):
+    runtime.ask = Asked(*replies)
+    return runtime.ask
+
+
+async def test_all_looks_through_every_view_even_when_the_first_is_clear():
+    drone, runtime, model, told = flying(NORTH, EAST, SOUTH, WEST)
+    result = await runtime.search('thing', 'all')
+    assert result.stopped == 'finished' and result.left == 0 and len(result.things) == 4 and drone.photos >= 8
+    assert not model.questions  # no checks in the turn: known() does them afterwards
+
+
+async def test_first_stops_at_the_first_clear_match_and_does_not_finish_the_turn():
+    drone, runtime, model, told = flying(NORTH, EAST, SOUTH, WEST)
+    result = await runtime.search('thing', 'first')
+    assert result.stopped == 'early' and result.left > 0 and drone.photos < 8
+    assert len(result.things) >= 1 and round(result.things[0].north) == 15  # the one in the first view comes first
+    assert len(model.questions) >= 1
+
+
+async def test_a_maybe_gets_a_closer_look_and_the_first_side_that_says_yes_ends_the_search(monkeypatch):
+    monkeypatch.setattr('agent.runtime.AHEAD', 0)  # one judging at a time, so that the answers come in the order of the story
+    drone, runtime, model, told = flying(NORTH, EAST, SOUTH, WEST, answers=[('yes', 'different'), 'yes'])
+    result = await runtime.search('thing', 'first')
+    assert result.stopped == 'early' and round(result.things[0].north) == 15
+    assert len(model.questions) == 2  # the wide check, one closer side
+    assert result.things[0].id in runtime.checked
+
+
+async def test_a_maybe_that_a_closer_side_calls_no_is_dropped_and_the_search_goes_on(monkeypatch):
+    monkeypatch.setattr('agent.runtime.AHEAD', 0)
+    drone, runtime, model, told = flying(NORTH, EAST, SOUTH, WEST, answers=[('yes', 'different'), 'no', 'yes'])
+    result = await runtime.search('thing', 'first')
+    assert result.stopped == 'early' and round(result.things[0].east) == 15  # the second thing, not the first
+    assert all(not (round(t.north) == 15 and abs(t.east) < 5) for t in result.things)
+
+
+async def test_a_wide_no_drops_the_find_without_flying():
+    drone, runtime, model, told = flying(NORTH, EAST, SOUTH, WEST, answers=['no', 'no', 'no', 'no'])
+    result = await runtime.search('thing', 'first')
+    assert result.stopped == 'finished' and result.things == [] and result.left == 0
+
+
+async def test_mine_asks_and_that_is_it_ends_the_search():
+    drone, runtime, model, told = flying(NORTH, EAST, SOUTH, WEST)
+    asked = with_asking(runtime)
+    asked.replies.append(None)  # set below: the answer names the sighting that was offered
+
+    async def says_that_is_it(question, options, wait_s):
+        from contracts.agent import Reply
+        asked.questions.append((question, options))
+        return Reply(choice=options[0])
+    runtime.ask = says_that_is_it
+    result = await runtime.search('thing', 'mine')
+    assert result.stopped == 'early' and len(asked.questions) == 1 and drone.photos < 8
+    assert [str(o) for o in asked.questions[0][1][1:]] == ['Keep looking', 'Come home']
+
+
+async def test_keep_looking_goes_on_with_the_views_left_and_does_not_offer_the_same_thing_again():
+    drone, runtime, model, told = flying(NORTH, EAST, SOUTH, WEST)
+    from contracts.agent import Reply
+    asked = with_asking(runtime, Reply(choice='Keep looking'), Reply(choice='Keep looking'))
+    seen_before = []
+
+    async def ask(question, options, wait_s):
+        seen_before.append(options[0].id)
+        return await asked(question, options, wait_s)
+    runtime.ask = ask
+    result = await runtime.search('thing', 'mine')
+    assert len(set(seen_before)) == len(seen_before)  # each thing is offered once
+    assert result.stopped == 'finished' and result.left == 0
+    assert all(t.id not in seen_before[:2] for t in result.things)  # those the user turned down are not reported
+
+
+async def test_come_home_ends_the_search_with_that_said():
+    drone, runtime, model, told = flying(NORTH, EAST, SOUTH, WEST)
+    from contracts.agent import Reply
+    with_asking(runtime, Reply(choice='Come home'))
+    result = await runtime.search('thing', 'mine')
+    assert result.stopped == 'home' and result.left > 0
+
+
+async def test_no_answer_keeps_the_find_and_goes_on():
+    drone, runtime, model, told = flying(NORTH, EAST, SOUTH, WEST)
+    with_asking(runtime)  # nobody answers
+    result = await runtime.search('thing', 'mine')
+    assert result.stopped == 'finished' and len(result.things) == 4
+
+
+async def test_the_drone_is_back_on_the_spot_for_the_next_view_after_a_closer_look():
+    drone, runtime, model, told = flying(NORTH, EAST, SOUTH, WEST, answers=[('yes', 'different'), 'no'])
+    await runtime.search('thing', 'all')
+    result = await runtime.search('thing', 'first')
+    assert result.stopped in ('early', 'finished')
+    # every aimed view was taken from the start spot: its position when photos were taken for turning views
+    spots = {(round(l.position.north), round(l.position.east)) for l in runtime.looks.values()}
+    assert (0, 0) in spots
+
+
+async def test_what_is_asked_for_is_checked():
+    drone, runtime, model, told = flying(NORTH)
+    with pytest.raises(ValueError):
+        await runtime.search('thing', 'soon')
+    with pytest.raises(ValueError):
+        await runtime.search('thing', 'first', [])
