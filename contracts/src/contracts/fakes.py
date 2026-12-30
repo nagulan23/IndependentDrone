@@ -124,8 +124,8 @@ class FakeDroneService:
 class FakeModel:
     """Gives recorded answers in order, and keeps what it was asked."""
 
-    def __init__(self, decisions: tuple = (), sights: tuple = (), reports: tuple = (), choices: tuple = ()):
-        self.answers = {'decide': list(decisions), 'see': list(sights), 'write': list(reports), 'choose': list(choices)}
+    def __init__(self, decisions: tuple = (), sights: tuple = (), reports: tuple = (), choices: tuple = (), compares: tuple = ()):
+        self.answers = {'decide': list(decisions), 'see': list(sights), 'write': list(reports), 'choose': list(choices), 'compare': list(compares)}
         self.asked: list = []
 
     def _next(self, call, question):
@@ -139,6 +139,9 @@ class FakeModel:
 
     async def see(self, image: bytes, question: str, schema: dict[str, Any]) -> Seen:
         return self._next('see', question)
+
+    async def compare(self, wanted: str, seen: str) -> str:
+        return self._next('compare', (wanted, seen))
 
     async def write(self, record: str) -> str:
         return self._next('write', record)

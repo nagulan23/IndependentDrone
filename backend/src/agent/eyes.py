@@ -5,7 +5,7 @@ from contracts.agent import Check, DroneService, ModelClient, Photo, Sighting, T
 import numpy as np
 from PIL import Image, ImageDraw
 
-from .check import result
+from .check import fits, result, words
 from .sight import measure, read_depth, Sightings, without_repeats
 from .views import yes_or_no
 
@@ -33,7 +33,7 @@ LOOK = {
                    'reason': {'type': 'string', 'maxLength': 200}, 'answer': {'type': 'string', 'enum': ['yes', 'no', 'unsure']}},
 }
 # The model says what it sees before it says whether that is the thing asked for: it was fooled by the second when asked first.
-LOOK_AT = ('This picture is part of a photo from a drone. Look only at what is inside the pink outline, and answer in JSON: '
+LOOK_AT = ('This picture is part of a photo from a drone{size}. Look only at what is inside the pink outline, and answer in JSON: '
            '"name": what it is, in a few words, without guessing what it should be; "colour": its main colour; '
            '"reason": one short sentence; "answer": is it "{what}"? yes, no, or unsure if it cannot be told.')
 FIND = ('Detect all instances of "{what}". Report bbox coordinates in JSON: '
@@ -44,7 +44,11 @@ JUDGE = ('{question}\nThis is part of a photo from a drone{facts}. Look closely;
 
 def facts(s: Sighting):
     """What was measured, in words, for a model that never sees the depth image."""
-    text = f', cut out around "{s.label}". Measured: {s.size_m:.1f} m across'
+    return f', cut out around "{s.label}"{measured(s)}'
+
+
+def measured(s: Sighting):
+    text = f'. Measured: {s.size_m:.1f} m across'
     if s.recess_m is not None:
         text += (f'; its middle is {s.recess_m:.1f} m farther away than its edge, so one can see into or through it'
                  if s.recess_m > .3 else '; its middle is not farther away than its edge, so it is closed or solid, not a hole')
@@ -57,6 +61,7 @@ class Eyes:
         self.drone, self.model = drone, model
         self.sightings = Sightings()
         self.looks, self.pictures, self.depths = {}, {}, {}  # by photo id
+        self.compared = {}  # (what was asked for, what it was called): how the model compared them
         self.unmeasured = []  # (box, look) of what the last find saw but has no distance for, such as what is beyond the depth camera
 
     async def look(self) -> Photo:
@@ -93,10 +98,17 @@ class Eyes:
         seen = await self.model.see(picture, JUDGE.format(question=question, facts=measured), ANSWER)
         return Verdict.model_validate(seen.answer)
 
-    async def check(self, what: str, about: Sighting) -> Check:
-        """One call: what is inside the outline of this find and whether it is `what`; see `check.judged` for how far that is trusted."""
-        seen = await self.model.see(self._close_up(about, outline=True), LOOK_AT.format(what=what), LOOK)
-        return result(what, seen.answer)
+    async def check(self, what: str, about: Sighting, seen: dict | None = None) -> Check:
+        """What is inside the outline of this find, or of a measurement `seen` of it, and whether it is `what`: one look, and a short
+        question about words when those do not settle it. See `check.judged` for how far the answer is trusted."""
+        said = (await self.model.see(self._close_up(about, seen, outline=True), LOOK_AT.format(what=what, size=measured(about)), LOOK)).answer
+        meaning = ''
+        if said['answer'] != 'unsure' and words(what) and not fits(what, said['name'], said['colour']):
+            pair = what, f"{said['name']}, {said['colour']}".lower()
+            if pair not in self.compared:
+                self.compared[pair] = await self.model.compare(*pair)
+            meaning = self.compared[pair]
+        return result(what, said, meaning, about.size_m)
 
     def _close_up(self, s: Sighting, seen: dict | None = None, outline: bool = False):
         """The picture of a sighting that shows it best, or the one of a measurement `seen` of it."""

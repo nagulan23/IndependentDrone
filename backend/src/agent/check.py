@@ -3,9 +3,9 @@ import re
 
 from contracts.agent import Check
 
-COLOURS = {'red', 'blue', 'green', 'yellow', 'orange', 'purple', 'pink', 'brown', 'black', 'white', 'grey', 'gray', 'silver', 'gold', 'beige', 'tan'}
 FILLER = {'a', 'an', 'the', 'my', 'our', 'any', 'some', 'of', 'and', 'or', 'with', 'toy', 'small', 'big', 'large', 'little', 'old', 'new'}
 ALIKE = {'gray': 'grey'}
+SMALL_COPY, SMALL_COPY_M = {'toy', 'miniature', 'mini'}, 1.0  # words for a small copy of something, and the most one measures across
 
 
 def words(text: str) -> set[str]:
@@ -18,23 +18,31 @@ def words(text: str) -> set[str]:
     return out
 
 
-def judged(what: str, name: str, colour: str, answer: str) -> str:
-    """'clear' when the name, the colour and the model's yes all fit what was asked for; 'no' when it says no and what it names is
-    not that; 'maybe' for everything else, because a yes alone has been wrong while sure of itself (a plain tree for a coconut tree),
-    and a name that only nearly fits ("palm tree" for a coconut tree, "truck" for a van) is a reason to look again, not to drop it."""
-    wanted = words(what)
-    if not wanted:
+def fits(what: str, name: str, colour: str) -> bool:
+    """Whether every word asked for is in what the model called the thing."""
+    return words(what) <= words(name) | words(colour)
+
+
+def small_enough(what: str, size_m: float | None) -> bool:
+    """The model calls a full-size car a toy car when that is what is asked for; the measured size does not."""
+    return size_m is None or size_m <= SMALL_COPY_M or not SMALL_COPY & set(re.findall('[a-z]+', what.lower()))
+
+
+def judged(what: str, name: str, colour: str, answer: str, meaning: str = '', size_m: float | None = None) -> str:
+    """'clear' when the model says yes and what it called the thing says the same: every word fits, or `meaning`, the comparison of the
+    two, is 'same' ("sphere" for a ball). 'no' when it says no and its words are not that either. 'maybe' for everything else, because
+    a yes alone has been wrong while sure of itself (a plain tree for a coconut tree)."""
+    if not words(what):
         return 'maybe'
-    given = words(name) | words(colour)
-    fits = wanted <= given
-    if answer == 'yes' and fits:
+    alike = meaning == 'same' or fits(what, name, colour)
+    if answer == 'yes' and alike and small_enough(what, size_m):
         return 'clear'
-    if answer == 'no' and not fits:
+    if answer == 'no' and not alike:
         return 'no'
     return 'maybe'
 
 
-def result(what: str, answered: dict) -> Check:
+def result(what: str, answered: dict, meaning: str = '', size_m: float | None = None) -> Check:
     name, colour, answer = (str(answered.get(k, '')).strip() for k in ('name', 'colour', 'answer'))
-    return Check(verdict=judged(what, name, colour, answer), name=name, colour=colour, answer=answer if answer in ('yes', 'no', 'unsure') else 'unsure',
-                 reason=str(answered.get('reason', '')).strip())
+    return Check(verdict=judged(what, name, colour, answer, meaning, size_m), name=name, colour=colour,
+                 answer=answer if answer in ('yes', 'no', 'unsure') else 'unsure', reason=str(answered.get('reason', '')).strip())

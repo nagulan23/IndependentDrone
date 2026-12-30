@@ -1,4 +1,4 @@
-"""What the user's words mean: one of the options of a question, a new command, or neither."""
+"""What words mean: which option of a question the user picks, and whether a description fits what is looked for."""
 import json
 import re
 
@@ -20,6 +20,24 @@ The user's answer: "{text}"
 def CHOOSE_SCHEMA(count):
     return {'type': 'object', 'required': ['meaning'], 'properties': {
         'meaning': {'type': 'string', 'enum': [*(str(n) for n in range(1, count + 1)), 'new', 'unclear']}}}
+
+
+COMPARE = '''Somebody is looking for: "{wanted}"
+A camera saw a thing and described it, without knowing what is looked for, as: "{seen}"
+
+Compare the two, kind and colour. A colour counts only when the one looked for has a colour.
+"same": the description says it is what is looked for, in the same or other usual words.
+"could be": the description is less exact, or leaves out something that is asked for, so it neither confirms it nor rules it out.
+"different": the description names another kind of thing or another colour.'''
+COMPARE_SCHEMA = {'type': 'object', 'required': ['answer'], 'properties': {'answer': {'type': 'string', 'enum': ['same', 'could be', 'different']}}}
+
+
+def compared(answer: str) -> str:
+    try:
+        found = json.loads(answer)['answer']
+    except (ValueError, KeyError, TypeError):
+        return 'could be'
+    return found if found in ('same', 'different') else 'could be'
 
 
 def meant(answer: str) -> int | str:

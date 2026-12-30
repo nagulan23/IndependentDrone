@@ -11,7 +11,7 @@ from gateway import cloud
 from gateway.ollama import chat, held_gb, unload
 import httpx
 
-from .answers import CHOOSE, CHOOSE_SCHEMA, meant
+from .answers import CHOOSE, CHOOSE_SCHEMA, COMPARE, COMPARE_SCHEMA, compared, meant
 from .report import WRITE
 from .writing import instructions, read_answer
 
@@ -135,6 +135,10 @@ class LocalModel:
         except ValueError as error:
             raise RuntimeError(f'{self.eyes} did not finish its answer ({error}): {text[-80:]!r}') from None
         return Seen(answer=answer, likelihoods=[CLOUD_LIKELIHOOD] * len(answer.get('objects', [])) if far else likelihoods(logprobs))
+
+    async def compare(self, wanted: str, seen: str) -> str:
+        """Whether a thing described as `seen` is what is looked for: 'same', 'could be' or 'different'. No picture; the model that sees."""
+        return compared(bare_json((await self._chat(self.eyes, COMPARE.format(wanted=wanted, seen=seen), format=COMPARE_SCHEMA, max_tokens=30))[0]))
 
     async def _say(self, prompt, **options):
         return (await self._chat(self.name, prompt, **options))[0]

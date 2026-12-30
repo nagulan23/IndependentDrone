@@ -1,8 +1,9 @@
 """Scores the one check of a find (`Eyes.check`) on saved photos whose truth is known; nothing flies, it needs Ollama or a cloud model.
 
 `python -m checks.assess <folder> [model]`. The folder holds the photos and `cases.json`:
-`[{"photo": "palm.jpg", "box": [x1, y1, x2, y2], "what": "coconut tree", "is": true}, ...]` (boxes in pixels; "is" says whether the
-thing in the box truly is what is asked for). It fails when a thing that is not it comes out as a clear match, or when fewer than
+`[{"photo": "palm.jpg", "box": [x1, y1, x2, y2], "what": "coconut tree", "is": true, "size_m": 6.7}, ...]` (boxes in pixels; "is" says
+whether the thing in the box truly is what is asked for). `test_photos/finds` has 31 finds from the simulator, `paste_*` put together
+from parts of its photos; "tuned_on" marks those the question and the rule were made with. It fails when a thing that is not it comes out as a clear match, or when fewer than
 `ENOUGH` of the true ones do. `--plain` asks without the outline, to compare.
 """
 import asyncio
@@ -28,7 +29,10 @@ class Saved:
 
 
 class Thing:
-    photo, id = '0', 0
+    photo, id, recess_m = '0', 0, None
+
+    def __init__(self, size_m):
+        self.size_m = size_m
 
 
 async def score(folder: Path, name, outline=True):
@@ -41,7 +45,7 @@ async def score(folder: Path, name, outline=True):
         if not outline:
             eyes._close_up = lambda s, seen=None, outline=False, bare=eyes._close_up: bare(s, seen, False)
         try:
-            check = await eyes.check(case['what'], Thing())
+            check = await eyes.check(case['what'], Thing(case['size_m']))
         except RuntimeError as error:
             failed.append(f"{case['photo']}: {error}")
             continue

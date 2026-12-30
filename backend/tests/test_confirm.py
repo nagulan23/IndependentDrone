@@ -9,17 +9,23 @@ OTHER = box(20, 12, 1.5, 2.5, 1.2)
 
 
 class Judges(BoxModel):
-    """Boxes as before; to each yes-or-no question the next of `answers`, 'yes' when they are used up."""
+    """Boxes as before; to each question about a close-up the next of `answers`, 'yes' when they are used up. Its own words
+    for the thing agree with the answer, unless the answer says what they are: ('yes', 'different')."""
 
     def __init__(self, drone, *wanted, answers=()):
         super().__init__(drone, *wanted)
         self.answers, self.questions = list(answers), []
 
+    async def compare(self, wanted, seen):
+        return seen.split(',')[0]
+
     async def see(self, image, question, schema):
         if 'objects' in schema['properties']:
             return await super().see(image, question, schema)
         self.questions.append(question)
-        return Seen(answer={'reason': 'test', 'answer': self.answers.pop(0) if self.answers else 'yes'})
+        fits = self.answers.pop(0) if self.answers else 'yes'
+        fits, kin = fits if isinstance(fits, tuple) else (fits, {'yes': 'same', 'no': 'different'}.get(fits, 'could be'))
+        return Seen(answer={'name': kin, 'colour': 'red', 'reason': 'test', 'answer': fits})
 
 
 def flying(*wanted, answers=(), world=()):
@@ -61,8 +67,14 @@ async def test_a_side_where_it_is_not_found_again_counts_against_it():
 
 async def test_a_look_that_cannot_tell_counts_neither_way():
     drone, runtime, model, told = flying(CAR, answers=['unsure', 'yes', 'no'])
+    await runtime.find('red car')
+    assert len(await runtime.known('red car')) == 1 and not told
+
+
+async def test_a_yes_that_the_models_own_words_contradict_does_not_outweigh_a_no():
+    drone, runtime, model, told = flying(CAR, answers=[('yes', 'different'), ('yes', 'different'), 'no'])
     await runtime.find('red toy car')
-    assert len(await runtime.known('red toy car')) == 1 and not told
+    assert await runtime.known('red toy car') == [] and told
 
 
 async def test_each_thing_is_looked_at_once():

@@ -14,7 +14,7 @@ from contracts.agent import (
 import numpy as np
 
 from . import views
-from .eyes import ANSWER, Eyes, facts, JUDGE
+from .eyes import Eyes
 from .pilot import Pilot
 from .report import placed
 from .sight import ground_range, to_world
@@ -141,9 +141,9 @@ class Runtime(Eyes):
         if seen['cut_off']:
             return 'unsure'
         about = self.sightings.things[id].model_copy(update={'size_m': seen['size_m'], 'recess_m': seen['recess_m']})
-        question = f'Is this a {what}? Both its kind and its colour, if one is named, must fit.'
-        answer = await self.model.see(self._close_up(about, seen), JUDGE.format(question=question, facts=facts(about)), ANSWER)
-        return answer.answer['answer']
+        check = await self.check(what, about, seen)
+        log.info('a close look for "%s": %s, %s: %s', what, check.name, check.colour, check.verdict)
+        return {'clear': 'yes', 'no': 'no'}.get(check.verdict, 'unsure')
 
     async def _measure_far(self, what: str, here: Point) -> list[Sighting]:
         """What the model saw but the depth camera could not measure (it reaches 30 m): the ground it stands on gives a rough distance,

@@ -581,7 +581,7 @@
   },
   "Check": {
    "additionalProperties": false,
-   "description": "One close look at a find, asked inside an outline. `verdict` is 'clear' when the name, the colour and the model's yes all fit\nwhat was asked for, 'no' when it said no to something that is not that, and 'maybe' otherwise: look again.",
+   "description": "One close look at a find, asked inside an outline. `verdict` is 'clear' when the model's yes and its own words for the thing both\nfit what was asked for, 'no' when neither does, and 'maybe' otherwise: look again.",
    "properties": {
     "answer": {
      "enum": [
