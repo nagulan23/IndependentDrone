@@ -35,8 +35,8 @@ def judged(what: str, name: str, colour: str, answer: str, meaning: str = '', si
     if not words(what):
         return 'maybe'
     alike = meaning == 'same' or fits(what, name, colour)
-    if answer == 'yes' and alike and small_enough(what, size_m):
-        return 'clear'
+    if answer == 'yes' and alike:
+        return 'clear' if small_enough(what, size_m) else 'no'  # a full-size car is no toy car, and no side shows it to be one
     if answer == 'no' and not alike:
         return 'no'
     return 'maybe'

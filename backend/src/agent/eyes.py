@@ -127,8 +127,9 @@ class Eyes:
 
     def _close_up(self, s: Sighting, seen: dict | None = None, outline: bool = False):
         """The picture of a sighting that shows it best, or the one of a measurement `seen` of it."""
-        x1, y1, x2, y2 = (seen or self.sightings.best(s.id))['box']
-        photo = Image.open(BytesIO(self.pictures[seen['photo'] if seen else s.photo]))
+        shown = seen or self.sightings.best(s.id)  # the photo and the box of one measurement: a snapshot's own photo can be an older one than the box
+        x1, y1, x2, y2 = shown['box']
+        photo = Image.open(BytesIO(self.pictures[shown['photo']]))
         margin = max(CROP_MARGIN * max(x2 - x1, y2 - y1), 24)
         left, top = max(0, x1 - margin), max(0, y1 - margin)
         crop = photo.crop((left, top, min(photo.width, x2 + margin), min(photo.height, y2 + margin)))

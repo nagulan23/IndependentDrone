@@ -43,9 +43,9 @@ def test_other_words_for_the_same_thing_fit_too():
 
 def test_a_toy_is_only_clear_at_the_size_of_one():
     assert judged('red toy car', 'red car', 'red', 'yes', size_m=.4) == 'clear'
-    assert judged('red toy car', 'red toy car', 'red', 'yes', size_m=4.0) == 'maybe'
+    assert judged('red toy car', 'red toy car', 'red', 'yes', size_m=4.0) == 'no'  # a full-size car: no side shows it to be a toy
     assert judged('red car', 'red car', 'red', 'yes', size_m=4.0) == 'clear'
-    assert judged('red toy car', 'red toy car', 'red', 'yes', 'same', size_m=4.0) == 'maybe'
+    assert judged('red toy car', 'red toy car', 'red', 'yes', 'same', size_m=4.0) == 'no'
 
 
 def test_a_bad_answer_becomes_a_maybe():
@@ -75,7 +75,7 @@ def looking(model):
     Image.new('RGB', (400, 300), (30, 120, 30)).save(data, 'JPEG')
     eyes = Eyes(None, model)
     eyes.pictures['1'] = data.getvalue()
-    eyes.sightings = type('S', (), {'best': lambda self, id: {'box': (100, 100, 200, 180)}})()
+    eyes.sightings = type('S', (), {'best': lambda self, id: {'photo': '1', 'box': (100, 100, 200, 180)}})()
     return eyes
 
 
@@ -124,3 +124,19 @@ def test_the_find_is_outlined_and_asked_in_one_call():
     pink = sum(1 for p in picture.getdata() if abs(p[0] - OUTLINE[0]) < 40 and abs(p[1] - OUTLINE[1]) < 60 and abs(p[2] - OUTLINE[2]) < 60)
     assert pink > 200
     assert 'red toy car' in model.asked[0][1] and 'pink outline' in model.asked[0][1]
+
+
+def test_a_find_is_cropped_from_the_photo_of_its_best_box_not_from_an_older_snapshot():
+    from agent.eyes import Eyes
+    first, second = BytesIO(), BytesIO()
+    Image.new('RGB', (400, 300), (0, 200, 0)).save(first, 'JPEG')
+    Image.new('RGB', (400, 300), (200, 0, 0)).save(second, 'JPEG')
+    eyes = Eyes(None, Model({}))
+    eyes.pictures = {'1': first.getvalue(), '2': second.getvalue()}
+    eyes.sightings = type('S', (), {'best': lambda self, id: {'photo': '2', 'box': (100, 100, 200, 180)}})()
+
+    class Snapshot:
+        photo, id = '1', 1  # made when only photo 1 had shown it
+    crop = Image.open(BytesIO(eyes._close_up(Snapshot()))).convert('RGB')
+    r, g, b = crop.getpixel((10, 10))
+    assert r > 150 and g < 60  # photo 2

@@ -94,6 +94,7 @@ class Check(Message):
 class Search(Message):
     """What `search` found and why it ended. `things` has the confirmed find first when it ended early."""
     things: list[Sighting]
+    unsure: list[Sighting] = []  # finds that stayed a maybe after a closer look: kept, but not an answer
     stopped: Literal['finished', 'early', 'home']  # every view was visited; stopped at a clear match (or "That's it"); the user said come home
     left: int  # views not visited
 

@@ -2875,6 +2875,14 @@
      },
      "title": "Things",
      "type": "array"
+    },
+    "unsure": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/Sighting"
+     },
+     "title": "Unsure",
+     "type": "array"
     }
    },
    "required": [

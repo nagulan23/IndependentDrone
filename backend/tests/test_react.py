@@ -123,3 +123,30 @@ async def test_what_is_asked_for_is_checked():
         await runtime.search('thing', 'soon')
     with pytest.raises(ValueError):
         await runtime.search('thing', 'first', [])
+
+
+async def test_a_find_that_stays_a_maybe_is_kept_apart_from_the_answers(monkeypatch):
+    monkeypatch.setattr('agent.runtime.AHEAD', 0)
+    drone, runtime, model, told = flying(NORTH, answers=[('yes', 'different'), 'unsure', 'unsure', 'unsure'])
+    result = await runtime.search('thing', 'first')
+    assert result.stopped == 'finished' and result.things == [] and [round(t.north) for t in result.unsure] == [15]
+
+
+async def test_a_no_about_a_few_pixels_gets_a_closer_look_before_the_find_is_dropped(monkeypatch):
+    monkeypatch.setattr('agent.runtime.AHEAD', 0)
+    drone, runtime, model, told = flying(box(15, 0, .4, .4, .3), answers=['no', 'yes'])
+    result = await runtime.search('thing', 'first')
+    assert result.stopped == 'early' and len(model.questions) == 2
+
+
+async def test_a_find_is_checked_before_the_photos_that_wait_for_the_model():
+    drone, runtime, model, told = flying(NORTH, EAST, SOUTH, WEST)
+    order = []
+    see = model.see
+
+    async def noting(image, question, schema):
+        order.append('boxes' if 'objects' in schema['properties'] else 'check')
+        return await see(image, question, schema)
+    model.see = noting
+    await runtime.search('thing', 'first')
+    assert order.index('check') <= 3, order  # the first find is checked before more than two photos are judged
