@@ -7,8 +7,8 @@ import cv2
 import numpy as np
 
 KEEP = 20             # photos; the Mac fetches one straight after it is taken
-STILL_S = 0.5         # the drone must have been still for this long before a picture arrives
-STILL_M, STILL_DEG = 0.1, 1.0
+STILL_S = 0.7         # the drone must have been still for this long before a picture arrives
+STILL_M, STILL_DEG = 0.1, 0.3  # a camera creeping the last degrees to its aim (about 2 degrees a second) passed at 1.0 and was saved up to 3.4 degrees off the picture
 JPEG_QUALITY = 92
 
 

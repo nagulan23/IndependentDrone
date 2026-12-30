@@ -32,7 +32,9 @@ def track(**moved):
 
 def test_a_photo_needs_a_camera_that_held_still():
     assert track().still_at(1.0) == (1.0, 2.0, 5.0, 359.8, -30.0)
-    assert track(heading=0.3).still_at(1.0)  # half a degree, across north
+    assert track(heading=0.0).still_at(1.0)  # 0.2 degrees, across north
+    assert track(heading=0.3).still_at(1.0) is None  # half a degree
+    assert track(heading=1.0).still_at(1.0) is None  # a creep that used to pass
     assert track(east=2.2).still_at(1.0) is None
     assert track(heading=2.0).still_at(1.0) is None
     assert track(tilt=-33.0).still_at(1.0) is None
