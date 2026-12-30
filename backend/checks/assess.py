@@ -25,7 +25,7 @@ class Saved:
         self.box = box
 
     def best(self, id):
-        return {'box': self.box}
+        return {'box': self.box, 'photo': '0'}
 
 
 class Thing:

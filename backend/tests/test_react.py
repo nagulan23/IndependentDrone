@@ -205,3 +205,29 @@ async def test_a_find_that_was_refused_is_not_checked_again_when_it_is_found_aga
     asked = len(model.questions)
     again = await runtime.search('thing', 'first')
     assert again.things == [] and len(model.questions) == asked  # nothing was asked about it again
+
+
+async def test_a_move_under_way_is_stopped_when_the_search_fails():
+    import asyncio
+    drone, runtime, model, told = flying(NORTH, EAST, SOUTH, WEST)
+    see, calls = model.see, []
+
+    async def breaks(image, question, schema):
+        calls.append(1)
+        if len(calls) == 2:
+            raise RuntimeError('the model did not answer')
+        return await see(image, question, schema)
+    model.see = breaks
+    aims = []
+    aim = drone.aim
+
+    async def slow_aim(command):
+        await asyncio.sleep(.3)
+        aims.append(command)
+        await aim(command)
+    drone.aim = slow_aim
+    with pytest.raises(RuntimeError):
+        await runtime.search('thing', 'first')
+    taken = len(aims)
+    await asyncio.sleep(.8)
+    assert len(aims) == taken  # nothing goes on turning after the search has failed

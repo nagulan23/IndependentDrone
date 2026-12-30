@@ -35,7 +35,7 @@ async def fly():
             whole = time.monotonic() - began
             print(f'    a whole turn: {whole:.0f} s')
             runtime.sightings = type(runtime.sightings)()
-            runtime.reacted, runtime.checked = set(), set()
+            runtime.reacted, runtime.checked, runtime.refused = set(), set(), []
             began = time.monotonic()
             first = await runtime.search(WHAT, 'first')
             early = time.monotonic() - began
@@ -51,7 +51,7 @@ async def fly():
             for s in first.unsure:
                 print(f'      unsure: {s.id}: {s.north:.1f} N {s.east:.1f} E, {s.size_m:.1f} m')
             runtime.sightings = type(runtime.sightings)()
-            runtime.reacted, runtime.checked = set(), set()
+            runtime.reacted, runtime.checked, runtime.refused = set(), set(), []
             mine = await runtime.search(WHAT, 'mine')
             print(f'    mine: {mine.stopped}, {len(mine.things)} things, {mine.left} views left, asked {len(asked)} times')
             if not asked:

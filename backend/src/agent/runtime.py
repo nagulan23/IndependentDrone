@@ -103,6 +103,7 @@ class Runtime(Eyes):
         one, at most `AHEAD` photos ahead. With `until` 'first' or 'mine' each find is also checked while the drone goes on (see `_reaction`), and
         the search ends at a clear match, or when the user says so. What needs flying to (far things, cut-off things) is done after a full run."""
         start = (await self.drone.state()).position
+        step = None
         queue, judged, rejected, state = [], [], set(), {'away': False, 'stopped': 'finished', 'chosen': None, 'visited': 0, 'unsure': set(), 'decided': set()}
 
         async def settle(at=0):
@@ -165,8 +166,9 @@ class Runtime(Eyes):
                         done = await settle(ready)
                     elif any(kind == 'photo' for kind, _, _ in queue) and queue[next(n for n, (kind, _, _) in enumerate(queue) if kind == 'photo')][2].done():
                         await settle(next(n for n, (kind, _, _) in enumerate(queue) if kind == 'photo'))
-                    elif sum(kind == 'photo' for kind, _, _ in queue) > AHEAD:
-                        done = await settle(next(n for n, (kind, _, _) in enumerate(queue) if kind == 'photo'))
+                    elif sum(kind == 'photo' for kind, _, _ in queue) > AHEAD:  # too far ahead: wait for the oldest photo, or for a check that is back first
+                        oldest = next(n for n, (kind, _, _) in enumerate(queue) if kind == 'photo')
+                        await asyncio.wait({queue[oldest][2], *(task for kind, _, task in queue if kind == 'check')}, return_when=asyncio.FIRST_COMPLETED)
                     else:
                         break
                 if done:
@@ -175,9 +177,11 @@ class Runtime(Eyes):
                 if await settle(next((n for n, (kind, _, _) in enumerate(queue) if kind == 'check'), 0)):
                     break
         finally:
+            if step is not None:
+                step.cancel()  # a move or a photo still under way must not go on when the search is over or has failed
             for _, _, task in queue:
                 task.cancel()
-            await asyncio.gather(*(task for _, _, task in queue), return_exceptions=True)
+            await asyncio.gather(*(task for _, _, task in queue), *([step] if step else []), return_exceptions=True)
         found = {}
         for photo, got, unmeasured in judged:
             if state['stopped'] == 'finished' and state['chosen'] is None:
