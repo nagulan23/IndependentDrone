@@ -275,3 +275,12 @@ def test_a_car_cut_off_by_two_photos_is_one_car_but_two_small_balls_are_two():
     assert [t.id for t in s.known('ball')] == [2, 3]
     s.add('ball', look(id='5'), [((0, 0, 9, 9), seen(8, 0, size=.3, cut_off=True), .5)])  # a ball cut off is no larger for that
     assert len(s.known('ball')) == 2
+
+
+def test_a_sliver_of_a_car_at_the_edge_joins_the_car_but_a_car_beside_it_does_not():
+    s = Sightings()
+    s.add('car', look(id='1'), [((0, 0, 9, 9), seen(8, 0, size=3.6), .5)])
+    s.add('car', look(id='2'), [((0, 0, 9, 9), seen(8, 1.87, size=1.1, cut_off=True), .5)])  # measured in a flight: 1.87 m off
+    assert [t.id for t in s.known('car')] == [1]
+    s.add('car', look(id='3'), [((0, 0, 9, 9), seen(8, 2.7, size=1.5, cut_off=True), .5)])  # the next car, its middle 2.7 m away
+    assert [t.id for t in s.known('car')] == [1, 2]

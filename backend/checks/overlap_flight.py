@@ -27,6 +27,8 @@ async def turn(runtime):
     began = time.monotonic()
     found = await runtime.look_around(WHAT)
     where = sorted((round(s.north), round(s.east)) for s in found)
+    for photo in runtime.looks.values():
+        print(f'      photo {photo.photo_id}: aimed {photo.heading:.1f} degrees, tilt {photo.tilt:.1f}, at {photo.position.north:.2f} N {photo.position.east:.2f} E')
     for s in found:
         print(f'      {s.id}: {s.north:.1f} N {s.east:.1f} E, {s.size_m:.1f} m across, cut off {s.cut_off}, seen in {len(runtime.sightings.seen[s.id])} photos')
     return time.monotonic() - began, where
