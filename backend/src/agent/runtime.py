@@ -28,7 +28,8 @@ LANDING_STEP_M, BESIDE_LANDING_M = .5, .5  # nothing known that is higher than t
 BESIDE_M = KEEP_M + .4  # between a view and the side of what it shows
 TOO_CLOSE_M = 4.0       # a thing nearer than this that does not fit into the photo is looked at again from farther away
 FARTHER, FARTHEST_M = 1.7, 15.0  # how much farther each time, and the most
-AHEAD = 2              # photos the drone may take while the model has not yet judged the first of them
+AHEAD = 2
+LOOK_TRIES = 3  # a photo the drone refused for not holding still is asked for again, as often as this              # photos the drone may take while the model has not yet judged the first of them
 CHECK_EVERY_M = 5.0     # flown towards a thing between two looks at whether it is still there
 SAME_PLACE_M = 1.5      # a thing found this near to where it was is the same, and still there
 MOVED_M = 4.0           # up to here it has moved a little, and the view is moved with it
@@ -57,7 +58,13 @@ class Runtime(Eyes):
         self.sizes_told = None
 
     async def look(self) -> Photo:
-        photo = await super().look()
+        for attempt in range(LOOK_TRIES):
+            try:
+                photo = await super().look()
+                break
+            except SkillError as error:  # a slow simulator or a busy Mac: the drone had no time to settle; wait and try again
+                if 'hold still' not in error.reason or attempt == LOOK_TRIES - 1:
+                    raise
         self.pilot.saw(self.looks[photo.id], self.depths[photo.id])
         return photo
 

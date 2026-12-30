@@ -231,3 +231,42 @@ async def test_a_move_under_way_is_stopped_when_the_search_fails():
     taken = len(aims)
     await asyncio.sleep(.8)
     assert len(aims) == taken  # nothing goes on turning after the search has failed
+
+
+@pytest.mark.asyncio
+async def test_a_photo_refused_for_not_holding_still_is_asked_for_again():
+    from agent.runtime import Runtime
+    from contracts.agent import Lost, SkillError
+
+    class Drone:
+        def __init__(self, fails, reason):
+            self.fails, self.reason, self.asked = fails, reason, 0
+
+    async def tries(fails, reason):
+        calls = []
+
+        async def fake_look(self):
+            calls.append(1)
+            if len(calls) <= fails:
+                raise Lost(reason)
+            return type('P', (), {'id': 'x'})()
+
+        import agent.eyes as eyes
+        original = eyes.Eyes.look
+        eyes.Eyes.look = fake_look
+        try:
+            runtime = Runtime.__new__(Runtime)
+            runtime.pilot = type('Pi', (), {'saw': lambda *a: None})()
+            runtime.looks = {'x': 0}
+            runtime.depths = {'x': 0}
+            try:
+                await runtime.look()
+                return len(calls), None
+            except SkillError as error:
+                return len(calls), error.reason
+        finally:
+            eyes.Eyes.look = original
+
+    assert await tries(2, 'the drone or its camera does not hold still') == (3, None)
+    assert (await tries(5, 'the drone or its camera does not hold still'))[0] == 3
+    assert await tries(5, 'the battery is low') == (1, 'the battery is low')
