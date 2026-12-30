@@ -118,3 +118,9 @@ async def test_googles_models_are_asked_for_boxes_in_their_own_order(provider):
     assert found.answer['objects'] == [{'label': 'car', 'bbox_2d': [10, 20, 30, 40]}]
     said = json.dumps(seen[0])
     assert 'bbox_2d' not in said and 'x1, y1' not in said and '[ymin, xmin, ymax, xmax]' in said
+
+
+async def test_a_model_that_always_thinks_is_not_told_not_to(provider):
+    seen = provider('yes')
+    await cloud.chat('groq/openai/gpt-oss-120b', 'hello', max_tokens=100)
+    assert seen[0]['reasoning_effort'] == 'low' and seen[0]['max_tokens'] == 1600

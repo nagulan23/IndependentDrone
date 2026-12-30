@@ -27,6 +27,7 @@ PROVIDERS = {
     'openrouter': Provider('https://openrouter.ai/api/v1', 'OPENROUTER_API_KEY', {'reasoning': {'effort': 'low'}}, 4000),
     'mistral': Provider('https://api.mistral.ai/v1', 'MISTRAL_API_KEY'),
 }
+ALWAYS_THINKS = {'openai/gpt-oss': ({'reasoning_effort': 'low'}, 1500)}  # models that refuse 'none': (more, thinking_tokens)
 BUSY = {429, 500, 502, 503, 504}
 LONGEST_WAIT_S = 65  # a limit per minute is over by then; a longer one is a limit per day
 FIRST_WAIT_S = 2  # when the provider does not say how long, doubled each time
@@ -69,11 +70,13 @@ async def chat(model, prompt, *, system=None, images=None, format=None, max_toke
     key = (os.environ.get(provider.key) or '').strip()
     if not key:
         raise RuntimeError(f'{name}: no API key; put {provider.key} into backend/.env')
+    more, thinking = next((own for start, own in ALWAYS_THINKS.items() if name == 'groq' and wanted.startswith(start)),
+                          (provider.more, provider.thinking_tokens))
     content = prompt if not images else [
         {'type': 'text', 'text': prompt},
         *({'type': 'image_url', 'image_url': {'url': f'data:image/jpeg;base64,{image}'}} for image in images)]
     request = {
-        'model': wanted, 'temperature': temperature, 'max_tokens': max_tokens + provider.thinking_tokens, **provider.more,
+        'model': wanted, 'temperature': temperature, 'max_tokens': max_tokens + thinking, **more,
         'messages': [*([{'role': 'system', 'content': system}] if system else []), {'role': 'user', 'content': content}],
     }
     if format:
