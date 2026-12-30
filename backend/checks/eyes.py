@@ -12,9 +12,12 @@ import statistics
 import subprocess
 import sys
 
+from dotenv import load_dotenv
+
 from agent.eyes import Eyes
 from agent.model import LocalModel
 from contracts.agent import Look, Photo
+from gateway import cloud
 
 from .eyes_flight import FOLDER
 
@@ -65,7 +68,10 @@ class Saved:
 
 
 def swap_mb():
-    out = subprocess.run(['sysctl', '-n', 'vm.swapusage'], capture_output=True, text=True).stdout
+    try:
+        out = subprocess.run(['sysctl', '-n', 'vm.swapusage'], capture_output=True, text=True).stdout or 'used = 0M'
+    except OSError:
+        return 0.0  # not a Mac
     return float(re.search(r'used = ([\d.]+)M', out)[1])
 
 
@@ -98,7 +104,12 @@ async def score(folder, name):
         shown = {label: [] for label in there}
         extra = 0
         for view in views:
-            for s in await eyes.find(what, photos[view]):
+            try:
+                finds = await eyes.find(what, photos[view])
+            except RuntimeError as error:
+                judge(False, f'{what} in {view}: {error}')
+                continue
+            for s in finds:
                 last = eyes.sightings.seen[s.id][-1]
                 error, label = min(((off(t, (last['north'], last['east'], last['up'])), t) for t in there), default=(math.inf, None))
                 if error <= NEAR_M:
@@ -125,14 +136,21 @@ async def score(folder, name):
         if about is None:
             judge(False, f'{label}: nothing to judge')
             continue
-        verdict = await eyes.judge(question, about)
+        try:
+            verdict = await eyes.judge(question, about)
+        except RuntimeError as error:
+            judge(False, f'{label or view}: {error}')
+            continue
         judge(verdict.answer == right, f'{label or view}: "{question}" {verdict.answer} ({verdict.reason})')
-    print(f'    {model.name}: {len(model.seconds)} calls, {statistics.median(model.seconds):.1f} s in the middle, '
+    if cloud.waits:
+        print(f'    {len(cloud.waits)} calls were refused for a while, {sum(wait for *_, wait in cloud.waits):.0f} s of waiting, not counted below')
+    print(f'    {model.eyes}: {len(model.seconds)} calls, {statistics.median(model.seconds):.1f} s in the middle, '
           f'{max(model.seconds):.1f} s at most, first load {loading:.1f} s; swap {swap:.0f} MB before, {swap_mb():.0f} MB after')
     return failed
 
 
 def main():
+    load_dotenv('.env')
     sys.stdout.reconfigure(line_buffering=True)
     folder = Path(sys.argv[1]) if len(sys.argv) > 1 else FOLDER
     failed = asyncio.run(score(folder, sys.argv[2] if len(sys.argv) > 2 else None))

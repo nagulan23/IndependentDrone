@@ -6,9 +6,9 @@ flying home and landing are the program's work too, so where the drone ends coun
 import math
 import re
 
-from agent.rehearsal import THINGS
+from agent.rehearsal import Rehearsal, THINGS
 from agent.views import FOCAL_PX, HEIGHT_PX, WIDTH_PX
-from contracts.agent import Point
+from contracts.agent import Point, SeenFrom, Sighting
 
 from .planner_cases import AREA, CASES
 
@@ -389,3 +389,34 @@ def asks_there(rehearsals):
         return 'told to stay, it leaves'
     if any(d.flying or not over(d.position, (0, 0), 1) for d in (none, one, back)):
         return 'it does not come home when told to, or when nobody answers'
+
+
+class Garden(Rehearsal):
+    """A stand-in where each thing has its own name, place and height, which the rehearsal's things do not have."""
+    THERE = {  # words: (north, east, height)
+        r'\b(man|person|people|human)\b': (19, -4, 1.8), r'bench': (24, -9, .9), r'tree|palm': (30, 14, 6.8),
+        r'\bvan\b': (8, 16, 2.2), r'building|house': (-22, 10, 5.5), r'red.*car|\bcar\b': (15, 5, .3), r'ball': (12, -7, .4),
+    }
+
+    def find(self, what, photo=None):
+        self.things = []
+        super().find(what, photo)
+        place = next(((n, at) for n, (words, at) in enumerate(self.THERE.items(), 1) if re.search(words, what.lower())), None)
+        if not place:
+            return []
+        n, (north, east, height) = place
+        thing = Sighting(id=n, label=what, confidence=.9, north=north, east=east, up=height / 2, size_m=1, top_m=height, height_m=height, photo='0',
+                         seen_from=[SeenFrom(bearing=0, height=self.position.up)])
+        self.seen = [s for s in self.seen if (s.id, s.label) != (n, what)] + [thing]
+        return [thing]
+
+
+# Requests about two things: (sentence, the two things as words of THERE, what a right answer says). Scored by flying the program over the
+# garden, because in the rehearsal all things are alike.
+PAIRS = [
+    ('Find the distance between the man and the bench', ('man', 'bench'), r'\b7(\.\d+)?\b'),
+    ('How far is the bench from the tree?', ('bench', 'tree'), r'\b(23(\.\d+)?|24)\b'),
+    ('Find the red car and tell me how far it is from the blue ball', ('car', 'ball'), r'\b12(\.\d+)?\b'),
+    ('Which is taller, the tree or the van?', ('tree', 'van'), r'\btree\b[^.]*\btall|\btall[^.]*(is|:) the tree'),
+    ('Is the person closer to the bench or to the building?', ('person', 'building'), r'(closer|nearer|closest|nearest)( \w+){0,3} to the bench|bench is (closer|nearer)'),
+]

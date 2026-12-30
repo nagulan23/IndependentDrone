@@ -1,11 +1,13 @@
-"""The one local model (CONTRACT.md, "Model interface")."""
+"""The model that plans and sees (CONTRACT.md, "Model interface"): a local one from Ollama, or one in the cloud."""
 import base64
 import json
 import math
 import os
+import re
 import time
 
 from contracts.agent import Decision, Seen
+from gateway import cloud
 from gateway.ollama import chat, held_gb, unload
 import httpx
 
@@ -21,10 +23,35 @@ AGAIN = .7  # the temperature after a refused program; Qwen's model card gives i
 # Ollama's MLX runner keeps the state of earlier prompts: 25 programs took it from 4 to 12 GB, on a Mac of 16 GB that also
 # runs the VM. Above this it is unloaded after an answer, and the next call loads it again (about 4 s).
 MOST_GB = 6.5
+CLOUD_PROGRAM_TOKENS = 1500  # no small context to share there
+# The local model was trained to give boxes this way; others have to be told.
+GRID_NOTE = ('\nbbox_2d is [x1, y1, x2, y2]: x from the left and y from the top, as whole numbers from 0 to 1000, where 1000 is the '
+             'full width or the full height of the picture.')
+JSON_NOTE = '\nAnswer only with JSON that matches this schema: {schema}'
+CLOUD_LIKELIHOOD = .9  # of each box: these providers give no token probabilities, so all boxes count the same
 
 
 def agent_model():
     return os.environ.get('AGENT_MODEL') or 'qwen3.5:4b'
+
+
+def bare_json(text):
+    """Some models put ``` around it."""
+    found = re.search(r'```(?:json)?\s*(.*?)```', text, re.S)
+    return found[1] if found else text
+
+
+def check(answer, schema):
+    """The parts of a schema that the callers count on: the names, the boxes of four numbers and the allowed words."""
+    if not isinstance(answer, dict) or any(name not in answer for name in schema['required']):
+        raise ValueError(f'not an object with {", ".join(schema["required"])}')
+    for thing in answer.get('objects', []):
+        box = thing.get('bbox_2d') if isinstance(thing, dict) else None
+        if not isinstance(box, list) or len(box) != 4 or not all(isinstance(v, (int, float)) for v in box):
+            raise ValueError('a box is not four numbers')
+    for name, rule in schema['properties'].items():
+        if 'enum' in rule and answer[name] not in rule['enum']:
+            raise ValueError(f'{name} is none of {", ".join(rule["enum"])}')
 
 
 def likelihoods(logprobs):
@@ -40,46 +67,55 @@ def likelihoods(logprobs):
 
 
 class LocalModel:
+    """`name` does everything; without one, AGENT_VISION_MODEL sees and AGENT_MODEL does the rest (and sees, when only it is set)."""
 
     def __init__(self, name=None):
         self.name = name or agent_model()
-        self.seconds = []  # how long each call took
+        self.eyes = name or os.environ.get('AGENT_VISION_MODEL') or self.name
+        self.seconds = []  # how long each call took, without waiting for a free plan's limit
 
-    async def _stay_small(self):
+    async def _stay_small(self, name):
         try:
-            if await held_gb(self.name) > MOST_GB:
-                await unload(self.name)
+            if await held_gb(name) > MOST_GB:
+                await unload(name)
         except (httpx.HTTPError, ValueError):
             pass  # the answer is there; the next call says if Ollama is gone
+
+    async def _chat(self, name, prompt, *, seed=1, logprobs=False, **options):
+        began, waited = time.monotonic(), len(cloud.waits)
+        if cloud.is_cloud(name):
+            text, found = await cloud.chat(name, prompt, **options), None
+        else:
+            text, found = await chat(name, prompt, think=False, context=CONTEXT, seed=seed, logprobs=logprobs, **options)
+        self.seconds.append(time.monotonic() - began - sum(wait for *_, wait in cloud.waits[waited:]))
+        if not cloud.is_cloud(name):
+            await self._stay_small(name)
+        return text, found
 
     async def decide(self, summary: str, attempt: int = 0) -> Decision:
         """A program for a request, with the words that go with it. The first is the likeliest; after a refused one it is
         drawn with some chance, or the same mistake comes back word for word. Raises ValueError when the answer has no program."""
-        began = time.monotonic()
-        text, _ = await chat(self.name, summary, system=instructions(summary), max_tokens=PROGRAM_TOKENS, think=False, context=CONTEXT,
-                             temperature=AGAIN if attempt else 0, seed=1 + attempt)
-        self.seconds.append(time.monotonic() - began)
-        await self._stay_small()
+        text, _ = await self._chat(self.name, summary, system=instructions(summary), temperature=AGAIN if attempt else 0, seed=1 + attempt,
+                                   max_tokens=CLOUD_PROGRAM_TOKENS if cloud.is_cloud(self.name) else PROGRAM_TOKENS)
         return read_answer(text)
 
     async def see(self, image: bytes, question: str, schema: dict) -> Seen:
         """One picture and one question; the answer is JSON that matches the schema."""
-        began = time.monotonic()
-        text, logprobs = await chat(self.name, question, images=[base64.b64encode(image).decode()], format=schema,
-                                    max_tokens=700, think=False, context=CONTEXT, logprobs=True)
-        self.seconds.append(time.monotonic() - began)
-        await self._stay_small()
+        far = cloud.is_cloud(self.eyes)
+        if far:
+            question += (GRID_NOTE if 'objects' in schema['properties'] else '') + JSON_NOTE.format(schema=json.dumps(schema))
+        text, logprobs = await self._chat(self.eyes, question, images=[base64.b64encode(image).decode()], format=schema,
+                                          max_tokens=700, logprobs=True)
         try:
-            return Seen(answer=json.loads(text), likelihoods=likelihoods(logprobs))
-        except ValueError:
-            raise RuntimeError(f'{self.name} did not finish its answer: {text[-80:]!r}') from None
+            answer = json.loads(bare_json(text) if far else text)
+            if far:  # not every provider holds the model to the schema
+                check(answer, schema)
+        except ValueError as error:
+            raise RuntimeError(f'{self.eyes} did not finish its answer ({error}): {text[-80:]!r}') from None
+        return Seen(answer=answer, likelihoods=[CLOUD_LIKELIHOOD] * len(answer.get('objects', [])) if far else likelihoods(logprobs))
 
     async def _say(self, prompt, **options):
-        began = time.monotonic()
-        text, _ = await chat(self.name, prompt, think=False, context=CONTEXT, **options)
-        self.seconds.append(time.monotonic() - began)
-        await self._stay_small()
-        return text
+        return (await self._chat(self.name, prompt, **options))[0]
 
     async def write(self, record: str) -> str:
         """The report of a mission, from its record; its first line is the answer in a word or two."""
