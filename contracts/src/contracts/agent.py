@@ -81,6 +81,16 @@ class Verdict(Message):
     reason: str
 
 
+class Check(Message):
+    """One close look at a find, asked inside an outline. `verdict` is 'clear' when the name, the colour and the model's yes all fit
+    what was asked for, 'no' when it said no to something that is not that, and 'maybe' otherwise: look again."""
+    verdict: Literal['clear', 'maybe', 'no']
+    name: str  # what the model says is inside the outline, in its own words
+    colour: str
+    answer: Literal['yes', 'no', 'unsure']
+    reason: str
+
+
 class Area(Message):
     outline: Annotated[list[Point], Field(min_length=3)]
 

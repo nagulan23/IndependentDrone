@@ -1,10 +1,11 @@
 """The skills that see: look, find, judge and known (CONTRACT.md, "Skills")."""
 from io import BytesIO
 
-from contracts.agent import DroneService, ModelClient, Photo, Sighting, TooDark, Verdict
+from contracts.agent import Check, DroneService, ModelClient, Photo, Sighting, TooDark, Verdict
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
+from .check import result
 from .sight import measure, read_depth, Sightings, without_repeats
 from .views import yes_or_no
 
@@ -24,6 +25,17 @@ ANSWER = {
     'type': 'object', 'required': ['reason', 'answer'],
     'properties': {'reason': {'type': 'string', 'maxLength': 300}, 'answer': {'type': 'string', 'enum': ['yes', 'no', 'unsure']}},
 }
+OUTLINE = (255, 20, 147)  # pink: no thing of the scenes is that colour
+OUTLINE_PX = 4
+LOOK = {
+    'type': 'object', 'required': ['name', 'colour', 'reason', 'answer'],
+    'properties': {'name': {'type': 'string', 'maxLength': 60}, 'colour': {'type': 'string', 'maxLength': 40},
+                   'reason': {'type': 'string', 'maxLength': 200}, 'answer': {'type': 'string', 'enum': ['yes', 'no', 'unsure']}},
+}
+# The model says what it sees before it says whether that is the thing asked for: it was fooled by the second when asked first.
+LOOK_AT = ('This picture is part of a photo from a drone. Look only at what is inside the pink outline, and answer in JSON: '
+           '"name": what it is, in a few words, without guessing what it should be; "colour": its main colour; '
+           '"reason": one short sentence; "answer": is it "{what}"? yes, no, or unsure if it cannot be told.')
 FIND = ('Detect all instances of "{what}". Report bbox coordinates in JSON: '
         '{{"objects": [{{"bbox_2d": [x1, y1, x2, y2], "label": "short description"}}]}}. An empty list if there are none.')
 JUDGE = ('{question}\nThis is part of a photo from a drone{facts}. Look closely; say only what the picture and the measurements show. '
@@ -81,14 +93,23 @@ class Eyes:
         seen = await self.model.see(picture, JUDGE.format(question=question, facts=measured), ANSWER)
         return Verdict.model_validate(seen.answer)
 
-    def _close_up(self, s: Sighting, seen: dict | None = None):
+    async def check(self, what: str, about: Sighting) -> Check:
+        """One call: what is inside the outline of this find and whether it is `what`; see `check.judged` for how far that is trusted."""
+        seen = await self.model.see(self._close_up(about, outline=True), LOOK_AT.format(what=what), LOOK)
+        return result(what, seen.answer)
+
+    def _close_up(self, s: Sighting, seen: dict | None = None, outline: bool = False):
         """The picture of a sighting that shows it best, or the one of a measurement `seen` of it."""
         x1, y1, x2, y2 = (seen or self.sightings.best(s.id))['box']
         photo = Image.open(BytesIO(self.pictures[seen['photo'] if seen else s.photo]))
         margin = max(CROP_MARGIN * max(x2 - x1, y2 - y1), 24)
-        crop = photo.crop((max(0, x1 - margin), max(0, y1 - margin), min(photo.width, x2 + margin), min(photo.height, y2 + margin)))
+        left, top = max(0, x1 - margin), max(0, y1 - margin)
+        crop = photo.crop((left, top, min(photo.width, x2 + margin), min(photo.height, y2 + margin)))
         scale = CROP_PX / max(crop.size)
         crop = crop.resize([max(1, round(v * scale)) for v in crop.size], Image.LANCZOS)
+        if outline:  # drawn after the resize, so that it keeps its thickness
+            ImageDraw.Draw(crop).rectangle([(x1 - left) * scale, (y1 - top) * scale, (x2 - left) * scale, (y2 - top) * scale],
+                                           outline=OUTLINE, width=OUTLINE_PX)
         out = BytesIO()
         crop.save(out, 'JPEG', quality=92)
         return out.getvalue()
