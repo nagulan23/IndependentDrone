@@ -1,5 +1,5 @@
 """Turning while the model judges: a full turn on the spot is flown twice over the phase 14 scene, once with the drone waiting for the
-model after each photo (`AHEAD = 0`) and once as the runtime does it, and both must find the real things (as Gazebo has them), the
+model after each photo (`AHEAD = 0`) and once as the runtime does it, and both must find the toy car (as Gazebo has it), the
 second in less time and with no more doubles than the first.
 
 `python -m checks.overlap_flight`, about 6 minutes. Needs the camera simulation with `phase14_objects.sh place`, linked to PX4, and Ollama
@@ -18,6 +18,7 @@ from contracts.agent import Point
 WHAT = 'toy car'
 # what the scene has, from the scene scripts (north, east): the toy car, the blue car, the red car, the van
 THINGS = [(15, 5), (-7, 8), (5, -12), (28, 14)]
+MUST = [(15, 5)]  # what the model has to find when asked for a 'toy car': the others are cars and a van, which it may or may not call that
 NEAR_M = 3.0  # a find this near to one of them is that thing; a car is 4 m long and its middle moves a little with the side it is seen from
 LEAST_GAIN = .15  # of the time of the sequential turn; one photo takes about 8 s to turn and stop and 10 s to judge
 
@@ -32,8 +33,8 @@ async def turn(runtime):
 
 
 def judged(found):
-    """(the things of the scene that nothing was found near, the finds that are no more than a second find of one thing)"""
-    missed = [t for t in THINGS if not any(math.dist(t, f) <= NEAR_M for f in found)]
+    """(what must be found and was not, the finds that are no more than a second find of one thing of the scene)"""
+    missed = [t for t in MUST if not any(math.dist(t, f) <= NEAR_M for f in found)]
     doubles = len(found) - len({min(range(len(THINGS)), key=lambda i: math.dist(THINGS[i], f)) for f in found})
     return missed, doubles
 
@@ -52,7 +53,7 @@ async def fly():
             print(f'    turning while it judges: {fast:.0f} s, found {here}')
             (missed_slow, doubles_slow), (missed_fast, doubles_fast) = judged(there), judged(here)
             print(f'    missed: {missed_slow} and {missed_fast}; doubles: {doubles_slow} and {doubles_fast}')
-            assert missed_fast == missed_slow, 'the turns did not find the same real things'
+            assert not missed_slow and not missed_fast, 'the toy car was not found'
             assert doubles_fast <= doubles_slow, 'turning while it judges made more doubles'
             assert fast <= (1 - LEAST_GAIN) * slow, f'only {100 * (1 - fast / slow):.0f} % faster'
             print(f'    {100 * (1 - fast / slow):.0f} % faster')
