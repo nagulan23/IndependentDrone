@@ -2,6 +2,8 @@
 import asyncio
 import time
 
+import pytest
+
 from agent.runtime import AHEAD
 from box_world import box
 from test_confirm import flying
@@ -95,3 +97,16 @@ async def test_what_is_found_is_what_one_photo_after_the_other_finds():
         await other.aim((heading, -15))
         one_by_one += await other.find('thing')
     assert together == sorted({(round(s.north), round(s.east)) for s in one_by_one})
+
+
+async def test_what_is_too_far_to_measure_is_gone_to_after_the_turn_and_the_drone_comes_back():
+    import math
+    from agent.runtime import Runtime
+    from box_world import BoxModel, BoxWorld
+    far = box(34, 0, 2, 2, 8)
+    drone = BoxWorld(far, at=(0, 0, 10))
+    drone.heading, drone.tilt = 0.0, -10
+    runtime = Runtime(drone, BoxModel(drone, far), tell=(told := []).append)
+    found = await runtime.look_around('thing')
+    assert len(found) == 1 and found[0].north == pytest.approx(34, abs=3) and not told
+    assert math.dist((drone.position.north, drone.position.east, drone.position.up), (0, 0, 10)) < 1.5  # it came back to where it turned
