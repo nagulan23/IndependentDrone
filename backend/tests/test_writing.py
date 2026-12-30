@@ -399,3 +399,15 @@ async def test_a_program_may_look_in_known_first_and_then_search(sandbox):
 def test_directions_are_said_without_minus_signs(said, meant):
     from agent.report import without_minus
     assert without_minus(said) == meant
+
+
+async def test_things_looked_for_by_two_names_are_two_things_in_a_rehearsal(sandbox):
+    program = '''men = look_around("man")
+benches = look_around("bench")
+answer = "I did not find both."
+if men and benches:
+    answer = f"They are {distance(men[0], benches[0]):.1f} m apart."
+done(answer, men + benches, [])
+'''
+    assert problems(await rehearse(sandbox, program, LIMITS, AIR)) == []
+    assert 'same thing twice' in problems(await rehearse(sandbox, program.replace('benches[0]', 'men[0]'), LIMITS, AIR))[0]

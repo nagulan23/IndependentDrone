@@ -168,6 +168,7 @@ class FakeSkills:
         self.tilt = 0.0
         self.calls: list = []
         self.seen: list = []
+        self.ids: dict = {}  # (what it was looked for as, which of the things): its number
 
     def _called(self, name):
         self.calls.append(name)
@@ -207,9 +208,12 @@ class FakeSkills:
 
     def find(self, what: str, photo: Optional[Photo] = None) -> list[Sighting]:
         self._called('find')
-        found = [Sighting(id=i, label=what, confidence=0.9, north=t.north, east=t.east, up=t.up, size_m=1, top_m=t.up + 1,
+        for i in range(len(self.things)):  # as in flight, no number is given twice: a man and a bench are two things
+            if (what, i) not in self.ids:
+                self.ids[what, i] = max([*self.ids.values(), *(s.id for s in self.seen)], default=0) + 1
+        found = [Sighting(id=self.ids[what, i], label=what, confidence=0.9, north=t.north, east=t.east, up=t.up, size_m=1, top_m=t.up + 1,
                           photo=photo.id if photo else '0', seen_from=[SeenFrom(bearing=0, height=self.position.up)])
-                 for i, t in enumerate(self.things, 1)]
+                 for i, t in enumerate(self.things)]
         self.seen += [s for s in found if (s.id, s.label) not in {(k.id, k.label) for k in self.seen}]
         return found
 
