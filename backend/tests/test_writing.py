@@ -366,7 +366,7 @@ def test_a_later_summary_says_what_is_known_and_shows_how_to_use_it():
 
 
 def test_a_lost_thing_of_the_users_own_shows_the_example_that_asks_which():
-    assert 'Which one' in examples_for('Request: I lost my red toy car. Find it.\nThe drone is on the ground at its start.')
+    assert 'search("umbrella", "mine")' in examples_for('Request: I lost my red toy car. Find it.\nThe drone is on the ground at its start.')
 
 
 @pytest.mark.parametrize('body, after, wrong', [

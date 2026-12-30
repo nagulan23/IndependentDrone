@@ -228,18 +228,14 @@ done(answer, hives, missed)
     (r'\b(my|mine|our|i (lost|left|missed|dropped|forgot))\b', '''Request: I lost my umbrella. Find it.
 The drone is on the ground at its start.
 
-It turns all the way round, and if there are several umbrellas it asks which one is the user's. It goes over that one, stays there and asks whether to come back: the user said nothing about the end.
+It turns round and looks; at each likely umbrella it asks the user whether that is theirs, and stops at the one they pick. It goes over it, stays there and asks whether to come back: the user said nothing about the end.
 ```python
 take_off(6)
-answer = "I found no umbrella from here."
-look_around("umbrella", -20)
-umbrellas = known("umbrella")
+answer = "I found no umbrella of yours from here."
+found = search("umbrella", "mine")
+umbrellas = found.things
 if umbrellas:
     umbrella = max(umbrellas, key=lambda u: u.confidence)
-    if len(umbrellas) > 1:
-        picked = ask_user(f"I found {len(umbrellas)} umbrellas. Which one is yours?", umbrellas).choice
-        if isinstance(picked, Sighting):
-            umbrella = picked
     go_to(Point(north=umbrella.north, east=umbrella.east, up=umbrella.top_m + 4))
     answer = f"Your umbrella is {umbrella.north:.0f} m north and {umbrella.east:.0f} m east of the start."
 reply = ask_user(answer + " Shall I come back?", ["Come back", "Stay here"])
@@ -373,6 +369,7 @@ Rules:
 - You do not know what is there: the program must work whether find() gives none, one or several.
 - find() sees only what the camera is aimed at, so plan where to look. Some ways: look_around(what) turns all the way round on the spot and gives everything it finds, look from several places or heights, sweep() an area, ring() round a thing. A place given in metres is not something to find(): copy the user's distances and directions into rectangle() and sweep that. A place given by name, such as a yard, has to be found before area() can outline it. known() has only what find() found before.
 - find() and known() return a list: take one thing from it, as the examples do with max(), before using its fields, and give that one a name of its own. Its place, size and height are already measured: take them from its fields. judge() is only for yes-or-no questions about how something looks, such as open or closed.
+- search(what, until) is look_around that reacts to what it sees: until='all' turns the whole way and gives everything found (counts, "how many", "all"); until='first' stops as soon as one is sure, for "find any" or "is there a"; until='mine' stops at a likely one and asks the user whether it is the one, for the user's own thing. It gives back .things (take one with max(), as with find()) and .unsure (maybes).
 - To be over a thing, go_to its north and east, higher than its top_m. view_from() stays beside it.
 - Keep the program to 35 lines at most. Put what was not found into the answer instead of writing a branch for each thing that might be missing, and write the ending (ask_user() and the way home) once, after all the ifs, not again in each branch.
 - done(answer, evidence, not_checked) ends the program at once, so write it only once, as the last line, after the flight has ended. Put the answer together before it: first the answer for when nothing is found, changed when something is. The answer is a full sentence to the user with what was measured or seen, or that nothing was found.
@@ -419,8 +416,8 @@ def whereabouts(state: State) -> str:
     return f'The drone is already flying, {p.up:.0f} m up, {away}.' if state.flying else f'The drone is on the ground {away}.'
 
 
-WHICH = ('It is the user\'s own: as in the umbrella example, look everywhere first, take what known() has, and if there are several ask '
-         'which one is theirs before going to it.')
+WHICH = ('It is the user\'s own: as in the umbrella example, use search(what, \'mine\'), which asks the user about each likely one, '
+         'and go to the one it gives back.')
 
 
 def notes(request: str) -> str:
