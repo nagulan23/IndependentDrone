@@ -3,13 +3,14 @@
 `checkpoint` and `done` are not here: the sandbox ends the program itself. `pilot.py` finds the way of every flight; what is
 here decides where to look from, and notices when a thing is no longer where it was seen.
 """
+import asyncio
 import logging
 import math
 import time
 from collections.abc import Awaitable, Callable
 
 from contracts.agent import (
-    Aim, AimAt, Area, Blocked, Heading, LimitReached, Lost, Photo, Point, Reply, Sighting, SkillError, State, TakeOff, Tilt, View,
+    Aim, AimAt, Area, Blocked, Heading, LimitReached, Lost, Photo, Point, Reply, Seen, Sighting, SkillError, State, TakeOff, Tilt, View,
 )
 import numpy as np
 
@@ -26,6 +27,7 @@ LANDING_STEP_M, BESIDE_LANDING_M = .5, .5  # nothing known that is higher than t
 BESIDE_M = KEEP_M + .4  # between a view and the side of what it shows
 TOO_CLOSE_M = 4.0       # a thing nearer than this that does not fit into the photo is looked at again from farther away
 FARTHER, FARTHEST_M = 1.7, 15.0  # how much farther each time, and the most
+AHEAD = 2              # photos the drone may take while the model has not yet judged the first of them
 CHECK_EVERY_M = 5.0     # flown towards a thing between two looks at whether it is still there
 SAME_PLACE_M = 1.5      # a thing found this near to where it was is the same, and still there
 MOVED_M = 4.0           # up to here it has moved a little, and the view is moved with it
@@ -50,6 +52,7 @@ class Runtime(Eyes):
         self.pilot = Pilot(drone)
         self.checked = set()   # ids of what was looked at again from several sides
         self.sizes_told = None
+        self.model_turn = asyncio.Lock()
 
     async def look(self) -> Photo:
         photo = await super().look()
@@ -63,7 +66,11 @@ class Runtime(Eyes):
         found = await super().find(what, photo)
         if here and self.unmeasured:
             found = [*found, *await self._measure_far(what, here)]
-        if not here or not found or self.looks[found[0].photo].tilt < -60:
+        return await self._whole_again(found, here) if here else found
+
+    async def _whole_again(self, found: list[Sighting], here: Point) -> list[Sighting]:
+        """What is cut off and near is backed away from until it fits; then the drone is back at `here`, aimed as it was."""
+        if not found or self.looks[found[0].photo].tilt < -60:
             return found
         for thing in found:
             if thing.cut_off and self._distance(thing) < TOO_CLOSE_M:
@@ -75,12 +82,40 @@ class Runtime(Eyes):
         return found
 
     async def look_around(self, what: str, tilt: float = -15) -> list[Sighting]:
-        """The eight directions of the compass, a photo in each; what each shows is found and merged with the rest. known(what) then looks at it again."""
+        """The eight directions of the compass, a photo in each; what each shows is found and merged with the rest. known(what) then looks at it again.
+        The drone turns to the next direction and takes its photo while the model judges the last one, at most `AHEAD` photos ahead of it.
+        What needs flying to (far things, cut-off things) is done after the turn."""
+        start = (await self.drone.state()).position
+        queue, judged = [], []
+
+        async def place():
+            photo, task = queue.pop(0)
+            seen = await task
+            judged.append((photo, self._place(what, photo, seen), self.unmeasured))
+        try:
+            for heading in range(0, 360, 45):
+                await self.aim((heading, tilt))
+                photo = await self.look()
+                queue.append((photo, asyncio.create_task(self._judging(what, photo))))
+                if len(queue) > AHEAD:
+                    await place()
+            while queue:
+                await place()
+        finally:
+            for _, task in queue:
+                task.cancel()
+            await asyncio.gather(*(task for _, task in queue), return_exceptions=True)
         found = {}
-        for heading in range(0, 360, 45):
-            await self.aim((heading, tilt))
-            found.update({s.id: s for s in await self.find(what)})
+        for photo, got, unmeasured in judged:
+            self.unmeasured = unmeasured
+            if unmeasured:
+                got = [*got, *await self._measure_far(what, start)]
+            found.update({s.id: s for s in await self._whole_again(got, start)})
         return [self.sightings.things.get(id, s) for id, s in found.items()]
+
+    async def _judging(self, what: str, photo: Photo) -> Seen:
+        async with self.model_turn:  # the model answers one question at a time
+            return await self._boxes(what, photo)
 
     async def known(self, what: str | None = None) -> list[Sighting]:
         """With a description, what was found of it and not yet looked at again is looked at from three sides first, and what

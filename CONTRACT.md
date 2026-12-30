@@ -232,7 +232,7 @@ aim(target: Point | Sighting | Heading | Tilt | tuple[float, float]) -> None   #
 view_from(target: Sighting, distance: float, bearing: float, height: float) -> None
 look() -> Photo
 find(what: str, photo: Photo | None = None) -> list[Sighting]
-look_around(what: str, tilt: float = -15) -> list[Sighting]   # eight photos, one for each 45 degrees; everything found, each thing once, not yet checked: known(what) does that
+look_around(what: str, tilt: float = -15) -> list[Sighting]   # eight photos, one for each 45 degrees; everything found, each thing once, not yet checked: known(what) does that. The drone turns on and takes the next photo while the model judges the last one (at most `AHEAD` = 2 photos ahead, the model one question at a time); flying to what is too far to measure or cut off by the picture waits until the turn is over
 judge(question: str, about: Photo | Sighting) -> Verdict
 area(target: Sighting | Area) -> Area
 rectangle(north_south: str, east_west: str) -> Area   # the user's words: rectangle("30 to 10 m south", "5 m west to 12 m east")

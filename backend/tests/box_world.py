@@ -39,7 +39,7 @@ class BoxWorld(FakeDroneService):
     def __init__(self, *boxes, at=(0, 0, 5)):
         super().__init__(FakeSupervisor(LIMITS))
         self.boxes, self.position = list(boxes), Point(**dict(zip(('north', 'east', 'up'), at)))
-        self.path, self.nearest, self.shots = [at], math.inf, {}
+        self.path, self.nearest, self.shots, self.looked = [at], math.inf, {}, {}
         self.no_way = None  # a test's own reason for the supervisor to stop
         self.on_the_way = lambda place: None
 
@@ -84,8 +84,9 @@ class BoxWorld(FakeDroneService):
         out = BytesIO()
         Image.fromarray(np.where(far < 30, np.where(far < 30, far, 0) * 1000, 0).astype(np.uint16).repeat(8, 0).repeat(8, 1)).save(out, 'PNG', compress_level=1)
         photo = BytesIO()
-        Image.new('RGB', (W, H), (90, 140, 90)).save(photo, 'JPEG')
+        Image.new('RGB', (W, H), (40 + 10 * (len(self.shots) % 20), 140, 90)).save(photo, 'JPEG')  # each photo's own bytes, so that a model can tell them apart
         self.shots[look.photo_id] = photo.getvalue(), out.getvalue()
+        self.looked[photo.getvalue()] = look
         return look
 
     async def photo(self, photo_id):
@@ -104,7 +105,9 @@ class BoxModel(FakeModel):
 
     async def see(self, image, question, schema):
         self.asked.append(('see', question))
-        here, turn, tilt = self.drone.position, math.radians(self.drone.heading), math.radians(self.drone.tilt)
+        seen = self.drone.looked.get(image)  # the pose of the photo it is shown, not where the drone is by now
+        here, turn, tilt = (seen.position, math.radians(seen.heading), math.radians(seen.tilt)) if seen else (
+            self.drone.position, math.radians(self.drone.heading), math.radians(self.drone.tilt))
         found = []
         for low, high in self.wanted:
             corners = np.array([(n, e, u) for n in (low[0], high[0]) for e in (low[1], high[1]) for u in (low[2], high[2])])

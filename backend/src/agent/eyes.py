@@ -1,7 +1,7 @@
 """The skills that see: look, find, judge and known (CONTRACT.md, "Skills")."""
 from io import BytesIO
 
-from contracts.agent import Check, DroneService, ModelClient, Photo, Sighting, TooDark, Verdict
+from contracts.agent import Check, DroneService, ModelClient, Photo, Seen, Sighting, TooDark, Verdict
 import numpy as np
 from PIL import Image, ImageDraw
 
@@ -75,10 +75,17 @@ class Eyes:
     async def find(self, what: str, photo: Photo | None = None) -> list[Sighting]:
         self.unmeasured = []
         photo = photo or await self.look()
-        look, picture = self.looks[photo.id], self.pictures[photo.id]
-        if np.asarray(Image.open(BytesIO(picture)).convert('L')).mean() < DARK:
+        return self._place(what, photo, await self._boxes(what, photo))
+
+    async def _boxes(self, what: str, photo: Photo) -> Seen:
+        """What the model sees in a photo: the slow part of `find`, which needs no drone and changes nothing."""
+        if np.asarray(Image.open(BytesIO(self.pictures[photo.id])).convert('L')).mean() < DARK:
             raise TooDark('the photo is too dark to see anything')
-        seen = await self.model.see(picture, FIND.format(what=what), BOXES)
+        return await self.model.see(self.pictures[photo.id], FIND.format(what=what), BOXES)
+
+    def _place(self, what: str, photo: Photo, seen: Seen) -> list[Sighting]:
+        """What the boxes of `_boxes` are, where: measured with the photo's depth and merged with what was found before."""
+        look = self.looks[photo.id]
         sure = {}
         for thing, likely in zip(seen.answer['objects'], seen.likelihoods):
             x1, y1, x2, y2 = (min(max(v, 0), GRID) / GRID for v in thing['bbox_2d'])
