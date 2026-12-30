@@ -205,14 +205,14 @@ done("I cannot water flowers. I can only fly and take photos.", [], [])
     (r'\b(find|where|look|search|spot|see|locate|lost|missing|seen)\b', '''Request: Where is the beehive?
 The drone is on the ground at its start.
 
-It looks for the beehive from three places and goes over it. It stays there and asks whether to come back: the user said nothing about the end.
+It looks for the beehive from three places, turning only until one is sure, and goes over it. It stays there and asks whether to come back: the user said nothing about the end.
 ```python
 take_off(6)
 answer, missed = "I found no beehive from three places.", ["anything hidden from those places"]
 hives = []
 for place in [Point(north=0, east=0, up=6), Point(north=20, east=0, up=6), Point(north=-20, east=0, up=6)]:
     go_to(place)
-    hives = look_around("beehive", -20)
+    hives = search("beehive", "first").things
     if hives:
         break
 if hives:
@@ -369,7 +369,7 @@ Rules:
 - You do not know what is there: the program must work whether find() gives none, one or several.
 - find() sees only what the camera is aimed at, so plan where to look. Some ways: look_around(what) turns all the way round on the spot and gives everything it finds, look from several places or heights, sweep() an area, ring() round a thing. A place given in metres is not something to find(): copy the user's distances and directions into rectangle() and sweep that. A place given by name, such as a yard, has to be found before area() can outline it. known() has only what find() found before.
 - find() and known() return a list: take one thing from it, as the examples do with max(), before using its fields, and give that one a name of its own. Its place, size and height are already measured: take them from its fields. judge() is only for yes-or-no questions about how something looks, such as open or closed.
-- search(what, until) is look_around that reacts to what it sees: until='all' turns the whole way and gives everything found (counts, "how many", "all"); until='first' stops as soon as one is sure, for "find any" or "is there a"; until='mine' stops at a likely one and asks the user whether it is the one, for the user's own thing. It gives back .things (take one with max(), as with find()) and .unsure (maybes).
+- search(what, until) is look_around that reacts to what it sees: until='all' turns the whole way and gives everything found (counts, "how many", "all"); until='first' stops as soon as one is sure, for "find any" or "is there a"; until='mine' stops at a likely one and asks the user whether it is the one, for the user's own thing. It gives back .things (take one with max(), as with find()) and .unsure (maybes); .left is a number, never put it in an answer. For a marked area, pass the views of a sweep(): search(what, until, views=sweep(area, size)).
 - To be over a thing, go_to its north and east, higher than its top_m. view_from() stays beside it.
 - Keep the program to 35 lines at most. Put what was not found into the answer instead of writing a branch for each thing that might be missing, and write the ending (ask_user() and the way home) once, after all the ifs, not again in each branch.
 - done(answer, evidence, not_checked) ends the program at once, so write it only once, as the last line, after the flight has ended. Put the answer together before it: first the answer for when nothing is found, changed when something is. The answer is a full sentence to the user with what was measured or seen, or that nothing was found.
