@@ -53,7 +53,7 @@ class Runtime(Eyes):
         self.pilot = Pilot(drone)
         self.checked = set()   # ids of what was looked at again from several sides
         self.reacted = set()   # ids of finds a search has checked
-        self.checks_waiting = 0  # of them, how many have not been answered
+        self.refused = []      # (label, north, east) of finds a check or a closer look said no to
         self.sizes_told = None
 
     async def look(self) -> Photo:
@@ -103,7 +103,7 @@ class Runtime(Eyes):
         one, at most `AHEAD` photos ahead. With `until` 'first' or 'mine' each find is also checked while the drone goes on (see `_reaction`), and
         the search ends at a clear match, or when the user says so. What needs flying to (far things, cut-off things) is done after a full run."""
         start = (await self.drone.state()).position
-        queue, judged, rejected, state = [], [], set(), {'away': False, 'stopped': 'finished', 'chosen': None, 'visited': 0, 'unsure': set()}
+        queue, judged, rejected, state = [], [], set(), {'away': False, 'stopped': 'finished', 'chosen': None, 'visited': 0, 'unsure': set(), 'decided': set()}
 
         async def settle(at=0):
             """A judging: a photo is placed (and its new finds queued to be checked), a check gets its reaction."""
@@ -111,41 +111,68 @@ class Runtime(Eyes):
             if kind == 'photo':
                 seen = await task
                 got = self._place(what, item, seen)
+                for thing in got:  # one that was refused before, found again under a new number
+                    if any(label == what and math.dist((north, east), (thing.north, thing.east)) <= max(1.5, thing.size_m / 2)
+                           for label, north, east in self.refused):
+                        self.sightings.forget(thing.id)
+                        self.reacted.add(thing.id)
+                got = [t for t in got if t.id in self.sightings.things]
                 judged.append((item, got, self.unmeasured))
                 if until != 'all':
                     for thing in got:
                         if thing.id not in self.reacted and thing.id not in rejected:
                             self.reacted.add(thing.id)
-                            self.checks_waiting += 1
                             queue.append(('check', thing, asyncio.create_task(self._checking(what, thing))))
                 return False
-            return await self._reaction(what, until, await task, item, rejected, state)
+            done = await self._reaction(what, until, await task, item, rejected, state)
+            state['decided'].add(item.id)
+            return done
         try:
-            for aim, point in stops:
-                if point is not None:
-                    await self.go_to(point, aim)
-                    state['away'] = False
-                else:
-                    if state['away']:
-                        await self.pilot.fly(start)
-                        state['away'] = False
-                    await self.aim(aim)
-                photo = await self.look()
-                state['visited'] += 1
-                queue.append(('photo', photo, asyncio.create_task(self._judging(what, photo))))
+            i = 0
+            while i < len(stops):
+                step = asyncio.create_task(self._take(*stops[i], start, state))
                 done = False
+                while not step.done():
+                    waiting = [task for kind, _, task in queue if kind == 'check' and not task.done()]
+                    oldest = next((n for n, (kind, _, _) in enumerate(queue) if kind == 'photo'), None)
+                    if oldest is not None:
+                        waiting.append(queue[oldest][2])
+                    await asyncio.wait({step, *waiting}, return_when=asyncio.FIRST_COMPLETED)
+                    if oldest is not None and queue[oldest][2].done() and not step.done():
+                        await settle(oldest)  # the oldest photo is judged: its finds are placed and checked while the drone moves
+                        continue
+                    ready = next((n for n, (kind, thing, task) in enumerate(queue) if kind == 'check' and task.done() and not step.done()
+                                  and self._matters(task, thing)), None)
+                    if ready is not None:  # a check that sets the drone to do something is back: break off the move and the photo for it
+                        step.cancel()
+                        await asyncio.gather(step, return_exceptions=True)
+                        state['away'] = True
+                        done = await settle(ready)
+                        break
+                if done:
+                    break
+                if step.cancelled() or step.exception() or not step.done():
+                    if step.cancelled():
+                        continue  # the same view again, after the reaction
+                    raise step.exception()
+                photo = step.result()
+                i += 1
+                state['visited'] = max(state['visited'], i)
+                queue.append(('photo', photo, asyncio.create_task(self._judging(what, photo))))
                 while not done:
-                    ready = next((i for i, (kind, _, task) in enumerate(queue) if kind == 'check' and task.done()), None)
+                    ready = next((n for n, (kind, _, task) in enumerate(queue) if kind == 'check' and task.done()), None)
                     if ready is not None:  # a find's check is back: react at once, before the next view
                         done = await settle(ready)
+                    elif any(kind == 'photo' for kind, _, _ in queue) and queue[next(n for n, (kind, _, _) in enumerate(queue) if kind == 'photo')][2].done():
+                        await settle(next(n for n, (kind, _, _) in enumerate(queue) if kind == 'photo'))
                     elif sum(kind == 'photo' for kind, _, _ in queue) > AHEAD:
-                        done = await settle(next(i for i, (kind, _, _) in enumerate(queue) if kind == 'photo'))
+                        done = await settle(next(n for n, (kind, _, _) in enumerate(queue) if kind == 'photo'))
                     else:
                         break
                 if done:
                     break
             while queue and state['stopped'] == 'finished' and state['chosen'] is None:
-                if await settle(next((i for i, (kind, _, _) in enumerate(queue) if kind == 'check'), 0)):
+                if await settle(next((n for n, (kind, _, _) in enumerate(queue) if kind == 'check'), 0)):
                     break
         finally:
             for _, _, task in queue:
@@ -160,17 +187,38 @@ class Runtime(Eyes):
                 got = await self._whole_again(got, start)
             found.update({s.id: s for s in got})
         alive = [self.sightings.things[id] for id in found if id in self.sightings.things and id not in rejected]
+        if until != 'all' and state['stopped'] != 'finished':  # the search ended before these were checked
+            state['unsure'] |= {t.id for t in alive if t.id not in state['decided'] and (state['chosen'] is None or t.id != state['chosen'].id)}
         things = [t for t in alive if t.id not in state['unsure']]
         if state['chosen'] is not None:
             things = [state['chosen'], *(t for t in things if t.id != state['chosen'].id)]
         return Search(things=things, unsure=[t for t in alive if t.id in state['unsure']], stopped=state['stopped'], left=len(stops) - state['visited'])
 
+    async def _take(self, aim, point, start: Point, state: dict) -> Photo:
+        """Moves to a stop of a search (a view's place, or back to the spot for an aim there) and takes its photo."""
+        if point is not None:
+            await self.go_to(point, aim)
+            state['away'] = False
+        else:
+            if state['away']:
+                await self.pilot.fly(start)
+                state['away'] = False
+            await self.aim(aim)
+        return await self.look()
+
+    def _matters(self, task, thing: Sighting) -> bool:
+        """Whether a check that is back makes the drone do something: a clear match, or a maybe (a closer look), or a no about few pixels."""
+        if task.cancelled() or task.exception() or task.result() is None:
+            return False
+        check = task.result()
+        if check.verdict != 'no' or thing.id not in self.sightings.things:
+            return True
+        x1, y1, x2, y2 = self.sightings.best(thing.id)['box']
+        return max(x2 - x1, y2 - y1) < views.SEEN_PX
+
     async def _checking(self, what: str, thing: Sighting):
-        try:
-            thing = self.sightings.things.get(thing.id)  # as it is by now: a later photo may show it better
-            return await self.check(what, thing) if thing else None
-        finally:
-            self.checks_waiting -= 1
+        thing = self.sightings.things.get(thing.id)  # as it is by now: a later photo may show it better
+        return await self.check(what, thing) if thing else None
 
     async def _reaction(self, what: str, until: str, check, thing: Sighting, rejected: set, state: dict) -> bool:
         """What a find's check makes the drone do; True when the search is over. A 'no' drops the find; a 'maybe' earns a closer look
@@ -186,7 +234,7 @@ class Runtime(Eyes):
             state['away'] = True
             verdict = await self._closer_look(thing, what)
         if verdict == 'no':
-            self.sightings.forget(thing.id)
+            self._refuse(thing)
             return False
         if verdict != 'clear':
             state['unsure'].add(thing.id)  # still a maybe after a closer look: kept, but not given as an answer
@@ -208,11 +256,20 @@ class Runtime(Eyes):
             rejected.add(thing.id)
         return False  # no answer: it is kept, and the search goes on
 
+    def _refuse(self, thing: Sighting):
+        """A find a check said no to is forgotten, and so is the same thing if a later photo finds it again under a new number."""
+        found = self.sightings.things.get(thing.id, thing)
+        self.refused.append((found.label, found.north, found.east))
+        self.sightings.forget(thing.id)
+
     async def _closer_look(self, thing: Sighting, what: str) -> str:
         """Up to `SIDES` sides, the nearest first; 'clear' or 'no' at the first side that says so, else 'maybe'."""
         self.checked.add(thing.id)
         first = thing.seen_from[-1].bearing if thing.seen_from else 0.0
         for turn in (0, 120, 240):
+            thing = self.sightings.things.get(thing.id)  # as it is by now: its size may have been measured since
+            if thing is None:
+                return 'no'
             try:
                 vote = await self._vote(thing, what, first + turn)
             except SkillError as error:
@@ -223,8 +280,6 @@ class Runtime(Eyes):
         return 'maybe'
 
     async def _judging(self, what: str, photo: Photo) -> Seen:
-        while self.checks_waiting:  # a find's check goes before the next photo: what it says may end the search
-            await asyncio.sleep(.05)
         return await self._boxes(what, photo)
 
     async def known(self, what: str | None = None) -> list[Sighting]:

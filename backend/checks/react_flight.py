@@ -20,7 +20,7 @@ MOST_OF_A_TURN = .6
 
 
 async def fly():
-    asked = []
+    asked, failed = [], []
 
     async def ask(question, options, wait_s):
         asked.append(options[0])
@@ -42,17 +42,27 @@ async def fly():
             print(f'    first: {first.stopped}, {len(first.things)} things, {first.left} views left, {early:.0f} s')
             for s in first.things:
                 print(f'      {s.id}: {s.north:.1f} N {s.east:.1f} E, {s.size_m:.1f} m')
-            assert first.stopped == 'early' and first.left > 0, 'it did not stop at a clear match'
-            assert math.dist((first.things[0].north, first.things[0].east), TOY) < 2.0, 'what it stopped at is not the toy car'
-            assert early < MOST_OF_A_TURN * whole, f'stopping early took {early:.0f} s of a turn of {whole:.0f} s'
+            if not (first.stopped == 'early' and first.left > 0):
+                failed.append('it did not stop at a clear match')
+            elif math.dist((first.things[0].north, first.things[0].east), TOY) >= 2.0:
+                failed.append('what it stopped at is not the toy car')
+            if early >= MOST_OF_A_TURN * whole:
+                failed.append(f'stopping early took {early:.0f} s of a turn of {whole:.0f} s')
+            for s in first.unsure:
+                print(f'      unsure: {s.id}: {s.north:.1f} N {s.east:.1f} E, {s.size_m:.1f} m')
             runtime.sightings = type(runtime.sightings)()
             runtime.reacted, runtime.checked = set(), set()
             mine = await runtime.search(WHAT, 'mine')
             print(f'    mine: {mine.stopped}, {len(mine.things)} things, {mine.left} views left, asked {len(asked)} times')
-            assert asked, 'it never asked'
-            assert mine.stopped == 'finished' and mine.left == 0, 'it did not go on after "Keep looking"'
-            assert len({o.id for o in asked}) == len(asked), 'it offered one thing twice'
-            assert not {o.id for o in asked} & {s.id for s in mine.things}, 'it reported what the user turned down'
+            if not asked:
+                failed.append('it never asked')
+            if not (mine.stopped == 'finished' and mine.left == 0):
+                failed.append('it did not go on after "Keep looking"')
+            if len({o.id for o in asked}) != len(asked):
+                failed.append('it offered one thing twice')
+            if {o.id for o in asked} & {s.id for s in mine.things}:
+                failed.append('it reported what the user turned down')
+            assert not failed, '; '.join(failed)
     finally:
         await runtime.go_to(Point(north=0, east=0, up=5))
         await runtime.land()

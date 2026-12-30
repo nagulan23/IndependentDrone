@@ -13,9 +13,11 @@ from contracts.agent import Seen
 def test_a_yes_needs_a_name_and_a_colour_that_fit():
     assert judged('red toy car', 'toy car', 'red', 'yes') == 'clear'
     assert judged('coconut tree', 'coconut palm tree', 'green', 'yes') == 'clear'
-    assert judged('blue ball', 'red ball', 'red', 'yes') == 'maybe'  # a yes the model's own colour contradicts
+    assert judged('blue ball', 'red ball', 'red', 'yes') == 'no'  # a yes that the model's own colour contradicts: another side does not change a colour
     assert judged('coconut tree', 'stylized tree', 'green', 'yes') == 'maybe'
-    assert judged('red toy car', 'blue car', 'blue', 'yes') == 'maybe'
+    assert judged('red toy car', 'blue car', 'blue', 'yes') == 'no'
+    assert judged('red car', 'car', 'red and blue', 'yes') == 'clear'  # a car with two colours has the one asked for
+    assert judged('red car', 'car', 'dark', 'yes') == 'maybe'  # a colour that is no colour word settles nothing
 
 
 def test_a_near_name_is_a_reason_to_look_again_not_to_drop():
@@ -85,7 +87,7 @@ def test_the_meaning_is_asked_once_and_only_when_the_words_do_not_settle_it():
     assert [asyncio.run(eyes.check('blue ball', Thing())).verdict for _ in range(2)] == ['clear', 'clear']
     assert model.compared == [('blue ball', 'sphere, blue')]
     model.answer = {**model.answer, 'answer': 'unsure'}
-    assert asyncio.run(eyes.check('green ball', Thing())).verdict == 'maybe' and len(model.compared) == 1
+    assert asyncio.run(eyes.check('ball', Thing())).verdict == 'maybe' and len(model.compared) == 1
 
 
 def test_the_question_gives_the_measured_size_but_not_what_was_found():

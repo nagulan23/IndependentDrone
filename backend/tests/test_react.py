@@ -150,3 +150,58 @@ async def test_a_find_is_checked_before_the_photos_that_wait_for_the_model():
     model.see = noting
     await runtime.search('thing', 'first')
     assert order.index('check') <= 3, order  # the first find is checked before more than two photos are judged
+
+
+async def test_the_model_takes_the_questions_by_priority_and_then_in_order():
+    import asyncio
+    from agent.eyes import Turns
+    turns, order = Turns(), []
+
+    async def ask(name, priority, hold=0):
+        async with turns(priority):
+            order.append(name)
+            await asyncio.sleep(hold)
+    first = asyncio.create_task(ask('first', 1, .05))
+    await asyncio.sleep(0)
+    rest = [asyncio.create_task(ask(n, p)) for n, p in (('photo a', 1), ('photo b', 1), ('check', 0), ('photo c', 1))]
+    await asyncio.gather(first, *rest)
+    assert order == ['first', 'check', 'photo a', 'photo b', 'photo c']
+    cancelled = asyncio.create_task(ask('gone', 0, 1))
+    await asyncio.sleep(0)
+    waiting = asyncio.create_task(ask('waits', 0))
+    await asyncio.sleep(0)
+    cancelled.cancel()
+    await asyncio.gather(cancelled, return_exceptions=True)
+    await asyncio.wait_for(waiting, 1)  # a turn that was cancelled does not block the next
+    assert not turns.busy and not turns.waiting
+
+
+async def test_a_check_that_comes_back_in_the_middle_of_a_move_ends_the_search_without_finishing_it():
+    import asyncio
+    import time
+    drone, runtime, model, told = flying(NORTH, EAST, SOUTH, WEST)
+    aim = drone.aim
+
+    async def slow_aim(command):
+        await asyncio.sleep(.6)
+        await aim(command)
+    drone.aim = slow_aim
+    began = time.monotonic()
+    result = await runtime.search('thing', 'first')
+    assert result.stopped == 'early' and drone.photos <= 2 and time.monotonic() - began < 1.6  # a second turn of 0.6 s is not waited for
+
+
+async def test_what_was_not_checked_when_the_search_ended_is_unsure_and_not_an_answer():
+    drone, runtime, model, told = flying(NORTH, EAST, SOUTH, WEST)
+    result = await runtime.search('thing', 'first')
+    assert result.stopped == 'early' and all(t.id != result.things[0].id for t in result.unsure)
+    assert all(t.id not in {u.id for u in result.unsure} for t in result.things)
+
+
+async def test_a_find_that_was_refused_is_not_checked_again_when_it_is_found_again(monkeypatch):
+    monkeypatch.setattr('agent.runtime.AHEAD', 0)
+    drone, runtime, model, told = flying(NORTH, answers=['no', 'no', 'no'])
+    await runtime.search('thing', 'first')
+    asked = len(model.questions)
+    again = await runtime.search('thing', 'first')
+    assert again.things == [] and len(model.questions) == asked  # nothing was asked about it again

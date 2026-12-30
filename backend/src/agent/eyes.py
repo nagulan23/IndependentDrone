@@ -1,6 +1,7 @@
 """The skills that see: look, find, judge and known (CONTRACT.md, "Skills")."""
 import asyncio
 from io import BytesIO
+import heapq
 
 from contracts.agent import Check, DroneService, ModelClient, Photo, Seen, Sighting, TooDark, Verdict
 import numpy as np
@@ -56,12 +57,56 @@ def measured(s: Sighting):
     return text
 
 
+class Turns:
+    """The model answers one question at a time; of those waiting, the lowest priority number goes first, and of equal ones the first to ask.
+    A find's check is 0 and a photo's boxes 1, so that a check is not held up by the photos that were taken after its find."""
+
+    def __init__(self):
+        self.busy, self.waiting, self.count = False, [], 0
+
+    def __call__(self, priority: int = 1):
+        return _Turn(self, priority)
+
+    async def acquire(self, priority: int):
+        if not self.busy and not self.waiting:
+            self.busy = True
+            return
+        self.count += 1
+        turn = asyncio.get_running_loop().create_future()
+        heapq.heappush(self.waiting, (priority, self.count, turn))
+        try:
+            await turn
+        except asyncio.CancelledError:
+            if turn.done() and not turn.cancelled():
+                self.release()  # the turn had been given already
+            raise
+
+    def release(self):
+        while self.waiting:
+            _, _, turn = heapq.heappop(self.waiting)
+            if not turn.cancelled():
+                turn.set_result(None)  # the model stays busy: it is this one's turn
+                return
+        self.busy = False
+
+
+class _Turn:
+    def __init__(self, turns: Turns, priority: int):
+        self.turns, self.priority = turns, priority
+
+    async def __aenter__(self):
+        await self.turns.acquire(self.priority)
+
+    async def __aexit__(self, *error):
+        self.turns.release()
+
+
 class Eyes:
 
     def __init__(self, drone: DroneService, model: ModelClient):
         self.drone, self.model = drone, model
         self.sightings = Sightings()
-        self.model_turn = asyncio.Lock()  # the model answers one question at a time, whoever asks
+        self.model_turn = Turns()  # the model answers one question at a time, whoever asks
         self.looks, self.pictures, self.depths = {}, {}, {}  # by photo id
         self.compared = {}  # (what was asked for, what it was called): how the model compared them
         self.unmeasured = []  # (box, look) of what the last find saw but has no distance for, such as what is beyond the depth camera
@@ -83,7 +128,7 @@ class Eyes:
         """What the model sees in a photo: the slow part of `find`, which needs no drone and changes nothing."""
         if np.asarray(Image.open(BytesIO(self.pictures[photo.id])).convert('L')).mean() < DARK:
             raise TooDark('the photo is too dark to see anything')
-        async with self.model_turn:
+        async with self.model_turn(1):
             return await self.model.see(self.pictures[photo.id], FIND.format(what=what), BOXES)
 
     def _place(self, what: str, photo: Photo, seen: Seen) -> list[Sighting]:
@@ -105,14 +150,14 @@ class Eyes:
             picture, measured = self.pictures[about.id], ''
         else:
             picture, measured = self._close_up(about), facts(about)
-        async with self.model_turn:
+        async with self.model_turn(0):
             seen = await self.model.see(picture, JUDGE.format(question=question, facts=measured), ANSWER)
         return Verdict.model_validate(seen.answer)
 
     async def check(self, what: str, about: Sighting, seen: dict | None = None) -> Check:
         """What is inside the outline of this find, or of a measurement `seen` of it, and whether it is `what`: one look, and a short
         question about words when those do not settle it. See `check.judged` for how far the answer is trusted."""
-        async with self.model_turn:
+        async with self.model_turn(0):
             return await self._looked_at(what, about, seen)
 
     async def _looked_at(self, what: str, about: Sighting, seen: dict | None) -> Check:
