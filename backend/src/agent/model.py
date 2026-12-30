@@ -27,6 +27,9 @@ CLOUD_PROGRAM_TOKENS = 1500  # no small context to share there
 # The local model was trained to give boxes this way; others have to be told.
 GRID_NOTE = ('\nbbox_2d is [x1, y1, x2, y2]: x from the left and y from the top, as whole numbers from 0 to 1000, where 1000 is the '
              'full width or the full height of the picture.')
+# Google's models were trained on another name and order, and mix the two up when asked for ours.
+GOOGLES = re.compile(r'\b(gemini|gemma)', re.I)
+GOOGLE_NOTE = '\nbox_2d is [ymin, xmin, ymax, xmax], as whole numbers from 0 to 1000.'
 JSON_NOTE = '\nAnswer only with JSON that matches this schema: {schema}'
 CLOUD_LIKELIHOOD = .9  # of each box: these providers give no token probabilities, so all boxes count the same
 
@@ -39,6 +42,18 @@ def bare_json(text):
     """Some models put ``` around it."""
     found = re.search(r'```(?:json)?\s*(.*?)```', text, re.S)
     return found[1] if found else text
+
+
+def in_googles_words(text):
+    return text.replace('[x1, y1, x2, y2]', '[ymin, xmin, ymax, xmax]').replace('bbox_2d', 'box_2d')
+
+
+def from_googles_words(answer):
+    """The answer with its boxes as ours: the name, and x before y."""
+    for thing in answer.get('objects') or [] if isinstance(answer, dict) else []:
+        if isinstance(thing, dict) and isinstance(box := thing.pop('box_2d', None), list) and len(box) == 4:
+            thing['bbox_2d'] = [box[1], box[0], box[3], box[2]]
+    return answer
 
 
 def check(answer, schema):
@@ -101,13 +116,20 @@ class LocalModel:
 
     async def see(self, image: bytes, question: str, schema: dict) -> Seen:
         """One picture and one question; the answer is JSON that matches the schema."""
-        far = cloud.is_cloud(self.eyes)
+        far, boxes, wanted = cloud.is_cloud(self.eyes), 'objects' in schema['properties'], schema
+        google = far and boxes and bool(GOOGLES.search(self.eyes.partition('/')[2]))
+        if google:
+            question, wanted = in_googles_words(question) + GOOGLE_NOTE, json.loads(in_googles_words(json.dumps(schema)))
+        elif far and boxes:
+            question += GRID_NOTE
         if far:
-            question += (GRID_NOTE if 'objects' in schema['properties'] else '') + JSON_NOTE.format(schema=json.dumps(schema))
-        text, logprobs = await self._chat(self.eyes, question, images=[base64.b64encode(image).decode()], format=schema,
+            question += JSON_NOTE.format(schema=json.dumps(wanted))
+        text, logprobs = await self._chat(self.eyes, question, images=[base64.b64encode(image).decode()], format=wanted,
                                           max_tokens=700, logprobs=True)
         try:
             answer = json.loads(bare_json(text) if far else text)
+            if google:
+                answer = from_googles_words(answer)
             if far:  # not every provider holds the model to the schema
                 check(answer, schema)
         except ValueError as error:

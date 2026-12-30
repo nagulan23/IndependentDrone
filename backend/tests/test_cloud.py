@@ -3,7 +3,7 @@ import dataclasses
 import json
 from pathlib import Path
 
-from agent.eyes import ANSWER, BOXES
+from agent.eyes import ANSWER, BOXES, FIND
 from agent.model import LocalModel
 from conftest import http_server
 from gateway import cloud
@@ -110,3 +110,11 @@ async def test_a_request_about_two_things_is_scored_on_the_distance_between_the_
                                    f'others = look_around("{second}")\nland()\n'
                                    'done(f"They are {distance(men[0], others[0]):.1f} m apart.", men, [])\n', drone)
     assert (in_garden(*PAIRS[0][1:])(result.event.note, drone) is None) is right, result.event.note
+
+
+async def test_googles_models_are_asked_for_boxes_in_their_own_order(provider):
+    seen = provider('{"objects": [{"box_2d": [20, 10, 40, 30], "label": "car"}]}')
+    found = await LocalModel('groq/google/gemma-4-31b-it').see(b'picture', FIND.format(what='car'), BOXES)
+    assert found.answer['objects'] == [{'label': 'car', 'bbox_2d': [10, 20, 30, 40]}]
+    said = json.dumps(seen[0])
+    assert 'bbox_2d' not in said and 'x1, y1' not in said and '[ymin, xmin, ymax, xmax]' in said
