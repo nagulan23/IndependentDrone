@@ -263,3 +263,15 @@ async def test_the_model_answers_in_json_without_thinking(fake_ollama):
     fake_ollama(lambda _: {'message': {'content': '{"objects": [{"bb'}})
     with pytest.raises(RuntimeError, match='did not finish'):
         await LocalModel('m').see(b'picture', 'Find it', BOXES)
+
+
+def test_a_car_cut_off_by_two_photos_is_one_car_but_two_small_balls_are_two():
+    s = Sightings()
+    s.add('car', look(id='1'), [((0, 0, 9, 9), seen(8, 0, size=2.2, cut_off=True), .5)])
+    s.add('car', look(id='2'), [((0, 0, 9, 9), seen(8, 1.9, size=2.0, cut_off=True), .5)])  # the middles of its two ends, 1.9 m apart
+    assert [t.id for t in s.known('car')] == [1]
+    s.add('ball', look(id='3'), [((0, 0, 9, 9), seen(8, 0, size=.3), .5)])
+    s.add('ball', look(id='4'), [((0, 0, 9, 9), seen(8, 1.2, size=.3), .5)])
+    assert [t.id for t in s.known('ball')] == [2, 3]
+    s.add('ball', look(id='5'), [((0, 0, 9, 9), seen(8, 0, size=.3, cut_off=True), .5)])  # a ball cut off is no larger for that
+    assert len(s.known('ball')) == 2

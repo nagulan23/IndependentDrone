@@ -14,7 +14,7 @@ REACH_M = 30.0        # the depth camera sees no farther
 OPENING_M = 0.3       # a middle this much deeper than the edge is a hole, placed at its edge
 EDGE = 0.005          # of the picture's size: a box this close to the border is cut off
 SAME_BOX = 0.6        # overlap from which two boxes in one photo are one thing
-MERGE_M = 0.75        # sightings of one description this close are one thing, or half its size if larger
+MERGE_M = 0.75        # sightings of one description this close are one thing, or half its size if larger (half the larger size when one view cuts it off)
 
 
 def read_depth(png):
@@ -232,7 +232,11 @@ class Sightings:
         near = []
         for id, thing in self.things.items():
             apart = math.dist((thing.north, thing.east, thing.up), (seen['north'], seen['east'], seen['up']))
-            if id not in taken and thing.label == what and apart <= max(MERGE_M, .5 * min(thing.size_m, seen['size_m'])):
+            # a view that cuts a thing off shows only part of it, so its middle can be half the thing's size off; two cut-off views can show its
+            # two ends, whose middles are as far apart as one end is long
+            cut = thing.cut_off + seen['cut_off']
+            size = (min(thing.size_m, seen['size_m']) if not cut else max(thing.size_m, seen['size_m'])) * (2 if cut == 2 else 1)
+            if id not in taken and thing.label == what and apart <= max(MERGE_M, .5 * size):
                 near.append((apart, id))
         return min(near)[1] if near else None
 
