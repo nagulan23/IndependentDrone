@@ -111,7 +111,13 @@ class Rehearsal(FakeSkills):
             raise ValueError("until is 'all', 'first' or 'mine'")
         if views is not None and not views:
             raise ValueError('views is empty')
-        found = self.look_around(what)
+        found = []
+        if views:
+            for view in views:
+                self.go_to(view.point, view.aim)
+                found = self.find(what)
+        else:
+            found = self.look_around(what)
         return Search(things=found[:1] if until != 'all' else found, stopped='early' if found and until != 'all' else 'finished', left=0)
 
     def judge(self, question: str, about: Photo | Sighting) -> Verdict:
