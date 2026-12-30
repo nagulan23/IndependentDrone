@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from drone_companion.drone_service import DroneService, Failed
-from drone_companion.photos import depth_png, KEEP, Pairs, Store, Track
+from drone_companion.photos import depth_png, KEEP, lateness, Pairs, Store, Track
 
 
 def test_depth_survives_as_millimetres_and_unknown_is_zero():
@@ -76,3 +76,15 @@ def test_old_photos_are_dropped():
     for _ in range(KEEP + 1):
         store.add(b'p', b'd')
     assert store.get('1', '.jpg') is None and store.get(str(KEEP + 1), '.jpg') == b'p'
+
+
+def test_a_picture_is_placed_where_the_camera_was_when_it_was_taken():
+    assert lateness(None, 10.0) == 0.0  # no clock heard: as before
+    assert lateness(10.4, 10.0) == pytest.approx(0.4)
+    assert lateness(10.0, 10.2) == 0.0  # a stamp ahead of the clock is no negative age
+    assert lateness(20.0, 10.0) == 3.0  # and no age beyond what makes sense
+    t = Track()  # the camera held still until 1.0, then moved 3 degrees in the next second
+    for i in range(41):
+        t.add(i * 0.05, 1.0, 2.0, 5.0, 40.0 if i * 0.05 <= 1.0 else 40.0 + 3 * (i * 0.05 - 1.0), -30.0)
+    assert t.still_at(2.0) is None  # it moved in the last 0.7 s: a picture that arrived now cannot be placed
+    assert t.still_at(2.0 - lateness(2.0, 1.0)) == (1.0, 2.0, 5.0, 40.0, -30.0)  # but one taken at 1.0 can

@@ -24,6 +24,16 @@ def jpeg(rgb):
     return cv2.imencode('.jpg', cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])[1].tobytes()
 
 
+MOST_LATE_S = 3.0     # a picture older than this at its arrival is taken as that old
+
+
+def lateness(sim_now, stamp):
+    """How long ago a picture was taken, in seconds, from the simulation's clock and the picture's time stamp; 0 when the clock is not known."""
+    if sim_now is None:
+        return 0.0
+    return max(0.0, min(sim_now - stamp, MOST_LATE_S))
+
+
 def turned(a, b):
     """Degrees between two headings."""
     return abs((a - b + 180) % 360 - 180)

@@ -5,13 +5,14 @@ import time
 
 import numpy as np
 from rclpy.node import Node
-from rclpy.qos import QoSProfile
+from rclpy.qos import qos_profile_sensor_data, QoSProfile
+from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import CameraInfo, Image, PointCloud2
 
 from drone_companion.altitude import VehiclePose
 from drone_companion.car_detection import yaw_of
 from drone_companion.height_estimation import quaternion_to_matrix
-from drone_companion.photos import depth_png, jpeg, Pairs, Store, Track
+from drone_companion.photos import depth_png, jpeg, lateness, Pairs, Store, Track
 from drone_companion.pictures import PICTURES
 from drone_companion.sim_lidar import points_of, scan_rows
 
@@ -37,6 +38,8 @@ class PhotoNode(Node):
         self.problem = self.photo = None
         self.lidar, self.last_scan, self.scan_wanted_at = None, None, -math.inf
         self.create_subscription(CameraInfo, '/camera/camera_info', lambda m: setattr(self, 'focal', m.k[0]), 10)
+        self.clock = None  # (the simulation's seconds, our own clock then): from the bridge's /clock, when there is one
+        self.create_subscription(Clock, '/clock', self.on_clock, qos_profile_sensor_data)
         self.create_timer(0.05, self.step)
 
     def step(self):
@@ -90,13 +93,23 @@ class PhotoNode(Node):
         right = quaternion_to_matrix(q)[:, 1]
         return (math.degrees(math.atan2(right[1], right[0])) - 90) % 360
 
+    def on_clock(self, msg):
+        self.clock = msg.clock.sec + msg.clock.nanosec * 1e-9, time.monotonic()
+
+    def late_by(self, msg):
+        """How long ago the picture was taken: the camera's stamp against the simulation's time now (the last /clock, run on by our own clock)."""
+        if self.clock is None:
+            return 0.0
+        sim, heard = self.clock
+        return lateness(sim + time.monotonic() - heard, msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9)
+
     def on_image(self, kind, msg):
         if not self.wanted:
             return
         pair = self.pairs.add(kind, (msg.header.stamp.sec, msg.header.stamp.nanosec), msg)
         if pair is None or self.focal is None:
             return
-        place = self.track.still_at(time.monotonic())
+        place = self.track.still_at(time.monotonic() - self.late_by(msg))  # where the camera was when the picture was taken, not when it got here
         if place is None:
             self.problem = 'the drone or its camera does not hold still, or its position is not known'
             return

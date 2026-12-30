@@ -53,6 +53,7 @@ start_camera_sim() {
     '/companion/down_camera/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo' \
     '/companion/depth/image@sensor_msgs/msg/Image[gz.msgs.Image' \
     '/companion/lidar/points@sensor_msgs/msg/PointCloud2[gz.msgs.PointCloudPacked' \
+    '/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock' \
     --ros-args -r /companion/camera/image:=/camera/image_raw \
     -r /companion/depth/image:=/camera/depth -r /companion/lidar/points:=/lidar/points \
     -r /companion/camera/camera_info:=/camera/camera_info \
