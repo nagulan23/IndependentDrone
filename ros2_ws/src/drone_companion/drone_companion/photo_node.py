@@ -54,7 +54,8 @@ class PhotoNode(Node):
                            float(odometry.position[0]) + self.camera_forward * math.cos(nose),
                            float(odometry.position[1]) + self.camera_forward * math.sin(nose),
                            up + self.mount_height,
-                           self.heading(q, ahead), -math.degrees(math.asin(max(-1.0, min(1.0, ahead[2])))))
+                           self.heading(q, ahead), -math.degrees(math.asin(max(-1.0, min(1.0, ahead[2])))),
+                           math.degrees(nose), self.pose.camera_q_at())
         if self.wanted and not self.subscriptions_:
             self.pairs = Pairs()
             self.subscriptions_ = [
@@ -114,6 +115,7 @@ class PhotoNode(Node):
         place = self.track.still_at(time.monotonic() - self.late_by(msg))  # where the camera was when the picture was taken, not when it got here
         if place is None:
             self.problem = 'the drone or its camera does not hold still, or its position is not known'
+            self.get_logger().info('photo refused: the camera was not still, or its readings were silent')
             return
         self.photo = (*pair, place, time.time())
         self.wanted = False

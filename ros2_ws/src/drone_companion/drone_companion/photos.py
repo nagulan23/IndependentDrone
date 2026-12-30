@@ -46,8 +46,9 @@ class Track:
     def __init__(self):
         self.places = deque(maxlen=200)
 
-    def add(self, *place):
-        self.places.append(place)
+    def add(self, at, north, east, up, heading, tilt, nose=None, camera_at=None):
+        """`nose` is the drone's own heading from the fast odometry, `camera_at` when the camera's reading (slow) came."""
+        self.places.append((at, north, east, up, heading, tilt, heading if nose is None else nose, at if camera_at is None else camera_at))
 
     def still_at(self, now):
         """The newest place, if the camera did not move in the STILL_S before `now`; else None."""
@@ -55,10 +56,13 @@ class Track:
         if len(recent) < 5 or recent[-1][0] - recent[0][0] < STILL_S * 0.7 or now - recent[-1][0] > MOST_SILENT_S:
             return None
         last = recent[-1]
-        if any(math.dist(p[1:4], last[1:4]) > STILL_M or turned(p[4], last[4]) > STILL_DEG
-               or abs(p[5] - last[5]) > STILL_DEG for p in recent):
+        if last[7] < now - STILL_S:  # the camera's own reading is from before it stood still
             return None
-        return last[1:]
+        if any(math.dist(p[1:4], last[1:4]) > STILL_M or turned(p[4], last[4]) > STILL_DEG
+               or abs(p[5] - last[5]) > STILL_DEG
+               or turned(p[6], last[6]) > STILL_DEG for p in recent):
+            return None
+        return last[1:6]
 
 
 class Pairs:

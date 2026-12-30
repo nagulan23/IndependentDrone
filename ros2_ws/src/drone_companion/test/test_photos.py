@@ -96,3 +96,14 @@ def test_readings_that_stopped_are_not_a_camera_standing_still():
         t.add(i * 0.05, 1.0, 2.0, 5.0, 40.0, -30.0)
     assert t.still_at(0.75) == (1.0, 2.0, 5.0, 40.0, -30.0)
     assert t.still_at(1.3) is None  # the photo's moment is after a silence
+
+
+def test_a_turning_nose_or_an_old_camera_reading_is_not_standing_still():
+    nose = Track()
+    for i in range(21):
+        nose.add(i * 0.05, 1.0, 2.0, 5.0, 40.0, -30.0, 40.0 + i, i * 0.05)  # the gimbal says 40 all along, the drone turns
+    assert nose.still_at(1.0) is None
+    old = Track()
+    for i in range(21):
+        old.add(i * 0.05, 1.0, 2.0, 5.0, 40.0, -30.0, 40.0, 0.1)  # odometry arrives, the camera's reading is from 0.1 s
+    assert old.still_at(1.0) is None
