@@ -28,6 +28,7 @@ STARTED=1
 "${SSH[@]}" 'cd ~/IndependentDrone && CAMERA=1 timeout 90 simulation/phase1_up.sh && simulation/phase14_objects.sh place' || fail "could not start the simulation"
 "${SSH[@]}" "timeout 45 ~/IndependentDrone/simulation/phase3_link.sh $MAC_IP" || fail "PX4 link"
 # Two model calls on the ground: a cold model loading mid-flight once cost the link to the Mac.
+for _ in 1 2; do ollama run "$MODEL" "ok" >/dev/null 2>&1; done
 (cd backend && T 600 ../.venv/bin/python -m checks.overlap_flight) || fail "timing flight (checks.overlap_flight)"
 for run in 1 2; do
   (cd backend && T 900 ../.venv/bin/python -m checks.react_flight) || fail "reaction flight $run (checks.react_flight)"

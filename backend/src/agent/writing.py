@@ -174,7 +174,7 @@ It turns round to find the gate, judges it and goes over it. It stays there and 
 take_off(4)
 answer, missed = "I could not find a garden gate from here.", ["anything hidden from the start"]
 gates = []
-gates = look_around("garden gate", -10)
+gates = search("garden gate", "first").things
 if gates:
     gate = max(gates, key=lambda g: g.confidence)
     verdict = judge("Is this gate closed?", gate)
