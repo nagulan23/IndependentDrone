@@ -470,6 +470,9 @@ class Runtime(Eyes):
         raise Lost(f'the {thing.label} is no longer where it was seen')
 
     async def take_off(self, height: float) -> None:
+        warm = getattr(self.model, 'warm', None)  # the model loads while the drone climbs
+        if warm:
+            self.warming = asyncio.create_task(warm())
         await self.drone.take_off(TakeOff(up=height))
 
     async def land(self) -> None:

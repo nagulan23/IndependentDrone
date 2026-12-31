@@ -270,3 +270,25 @@ async def test_a_photo_refused_for_not_holding_still_is_asked_for_again():
     assert await tries(2, 'the drone or its camera does not hold still') == (3, None)
     assert (await tries(5, 'the drone or its camera does not hold still'))[0] == 3
     assert await tries(5, 'the battery is low') == (1, 'the battery is low')
+
+
+@pytest.mark.asyncio
+async def test_the_model_that_sees_is_warmed_while_the_drone_takes_off():
+    from agent.model import LocalModel
+    asked = []
+
+    async def chat(self, name, prompt, **options):
+        asked.append((name, prompt))
+        return '', None
+
+    model = LocalModel('qwen3.5:4b')
+    original = LocalModel._chat
+    LocalModel._chat = chat
+    try:
+        await model.warm()
+        assert asked == [('qwen3.5:4b', 'ok')]
+        asked.clear()
+        await LocalModel('gemini/some-model').warm()
+        assert asked == []  # a cloud model needs no loading
+    finally:
+        LocalModel._chat = original

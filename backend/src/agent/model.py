@@ -107,6 +107,16 @@ class LocalModel:
             await self._stay_small(name)
         return text, found
 
+    async def warm(self) -> None:
+        """Loads the local model that sees, so that the first photo of a flight is not judged by a model that is still loading (which once
+        took the Mac so long that the drone lost contact and went home). Nothing for a cloud model; any failure is the next call's to report."""
+        if cloud.is_cloud(self.eyes):
+            return
+        try:
+            await self._chat(self.eyes, 'ok', max_tokens=1)
+        except Exception:
+            pass
+
     async def decide(self, summary: str, attempt: int = 0) -> Decision:
         """A program for a request, with the words that go with it. The first is the likeliest; after a refused one it is
         drawn with some chance, or the same mistake comes back word for word. Raises ValueError when the answer has no program."""
